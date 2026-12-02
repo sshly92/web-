@@ -1,0 +1,124 @@
+<header class="bar">
+  <mm-wordmark link="/app" />
+  @if (session(); as s) {
+    <div class="bar-info">
+      <span class="bar-pos">{{ s.position }}</span>
+      <span class="bar-meta">{{ sceneLabel(s.scene) }}，{{ difficultyLabel(s.difficulty) }}</span>
+    </div>
+    <div class="bar-clock" [class.live]="s.status === 'in_progress'">
+      <span class="rec" aria-hidden="true"></span>
+      <span class="visually-hidden">已用时</span>
+      <time>{{ elapsed() }}</time>
+    </div>
+    <div class="bar-actions">
+      @if (s.status === 'in_progress') {
+        <button type="button" class="btn btn-ghost" [disabled]="!hasAnswered() || !!streaming()" (click)="finishEarly()">结束并评分</button>
+        <button type="button" class="btn btn-quiet" [disabled]="!!streaming()" (click)="cancel()">放弃</button>
+      } @else {
+        <a class="btn btn-quiet" routerLink="/app">返回练习台</a>
+      }
+    </div>
+  }
+</header>
+
+@if (loadError()) {
+  <main class="state">
+    <p class="serif state-line">这场面试打不开。</p>
+    <p class="banner" role="alert">{{ loadError() }}</p>
+    <a class="btn" routerLink="/app">返回练习台</a>
+  </main>
+} @else if (!session()) {
+  <main class="state" aria-busy="true">
+    <p class="state-hint">正在进入面试间…</p>
+  </main>
+} @else {
+  <div class="room">
+    <aside class="rail" aria-label="面试进度">
+      <h2 class="rail-title">进度</h2>
+      <ol class="ticks">
+        @for (p of progress(); track p.n) {
+          <li [attr.data-state]="p.state">
+            <span class="tick-n serif">{{ p.n }}</span>
+            <span class="tick-label">
+              @switch (p.state) {
+                @case ('done') { 已回答 }
+                @case ('current') { 进行中 }
+                @default { 未开始 }
+              }
+            </span>
+            @if (p.followups) {
+              <span class="tick-probe">追问 {{ p.followups }}</span>
+            }
+          </li>
+        }
+      </ol>
+      <p class="rail-hint">回答含糊时，面试官会追问。追问不计入题数。</p>
+    </aside>
+
+    <main class="stage">
+      <ol class="transcript" aria-live="polite">
+        @for (t of turns(); track t.seq) {
+          @if (t.kind === 'question') {
+            <li class="divider" aria-hidden="true"><span>第 {{ t.questionIndex }} 题</span></li>
+          }
+          <li class="turn" [attr.data-kind]="t.kind" [attr.data-role]="t.role">
+            <span class="who">{{ labelFor(t) }}</span>
+            <p class="say" [class.serif]="t.role === 'interviewer'">{{ t.content }}</p>
+          </li>
+        }
+
+        @if (streaming(); as st) {
+          @if (st.kind === 'question') {
+            <li class="divider" aria-hidden="true"><span>第 {{ st.questionIndex }} 题</span></li>
+          }
+          <li class="turn" [attr.data-kind]="st.kind" data-role="interviewer">
+            <span class="who">{{ labelFor({ role: 'interviewer', kind: st.kind }) }}</span>
+            <p class="say serif">@if (st.text) {<span>{{ st.text }}</span>} @else {<span class="thinking">面试官正在思考</span>}<span class="caret" aria-hidden="true"></span></p>
+          </li>
+        }
+      </ol>
+
+      @if (actionError()) {
+        <div class="banner error-row" role="alert">
+          <span>{{ actionError() }}</span>
+          @if (session()?.status === 'in_progress') {
+            <button type="button" class="btn btn-quiet" (click)="retry()">重试</button>
+          }
+        </div>
+      }
+
+      @if (session()?.status === 'evaluating') {
+        <section class="finale">
+          <p class="serif finale-line">面试结束。现在根据你的回答生成评估报告。</p>
+          <button type="button" class="btn" [disabled]="evaluating()" (click)="generateReport()">
+            {{ evaluating() ? '正在逐题评估…' : '生成评估报告' }}
+          </button>
+        </section>
+      } @else if (session()?.status === 'cancelled') {
+        <section class="finale">
+          <p class="serif finale-line">这场面试已经放弃。</p>
+          <a class="btn" routerLink="/app/new">重新开始一场</a>
+        </section>
+      } @else {
+        <form class="composer" [class.disabled]="!awaitingAnswer()" (submit)="$event.preventDefault(); submit()">
+          <label for="answer" class="visually-hidden">你的回答</label>
+          <textarea
+            #composer
+            id="answer"
+            rows="4"
+            [value]="draft()"
+            (input)="draft.set($any($event.target).value)"
+            (keydown)="onKeydown($event)"
+            [disabled]="!awaitingAnswer()"
+            [placeholder]="awaitingAnswer() ? '先给结论，再展开细节。按 Ctrl + Enter 提交' : '等面试官说完…'"
+          ></textarea>
+          <div class="composer-foot">
+            <span class="count" [class.over]="draft().length > maxAnswer">{{ draft().length }} / {{ maxAnswer }}</span>
+            <button class="btn" type="submit" [disabled]="!canSubmit()">提交回答</button>
+          </div>
+        </form>
+      }
+      <span #end class="end" aria-hidden="true"></span>
+    </main>
+  </div>
+}

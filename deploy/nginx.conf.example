@@ -1,0 +1,25 @@
+# MockMate 生产部署示例（后续部署阶段使用）
+# 前端：web/dist/web/browser 复制到 /var/www/mockmate
+# 后端：NODE_ENV=production 运行 server，监听 127.0.0.1:3000
+server {
+    listen 80;
+    server_name example.com;
+
+    root /var/www/mockmate;
+    index index.html;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # SSE 流式输出必须关闭缓冲，否则面试官的话会一次性出现
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -1,0 +1,80 @@
+<div class="layout">
+  <aside class="side" aria-hidden="true">
+    <mm-wordmark />
+    <div class="side-quote">
+      <span class="side-who">面试官</span>
+      <p class="serif">
+        @if (isRegister()) {
+          在开始之前，先告诉我你叫什么？
+        } @else {
+          欢迎回来。上次那道题，想好怎么答了吗？
+        }
+      </p>
+    </div>
+    <p class="side-foot">每一场练习都会保存下来，方便你回看成长曲线。</p>
+  </aside>
+
+  <main class="main">
+    <div class="mobile-mark"><mm-wordmark /></div>
+    <h1 class="serif">{{ isRegister() ? '创建账号' : '登录' }}</h1>
+    <p class="sub">
+      @if (isRegister()) {
+        已有账号？<a routerLink="/login">直接登录</a>
+      } @else {
+        还没有账号？<a routerLink="/register">免费注册</a>
+      }
+    </p>
+
+    @if (serverError()) {
+      <p class="banner" role="alert">{{ serverError() }}</p>
+    }
+
+    <form [formRoot]="f" novalidate class="form">
+      @if (isRegister()) {
+        <label class="field">
+          <span class="field-label">昵称</span>
+          <input class="input" [formField]="f.nickname" autocomplete="nickname"
+                 [class.is-invalid]="f.nickname().touched() && f.nickname().invalid()" />
+          @if (f.nickname().touched()) {
+            @for (e of f.nickname().errors(); track e.kind) {
+              <span class="field-error">{{ e.message }}</span>
+            }
+          }
+        </label>
+      }
+
+      <label class="field">
+        <span class="field-label">邮箱</span>
+        <input class="input" type="email" [formField]="f.email" autocomplete="email"
+               [class.is-invalid]="f.email().touched() && f.email().invalid()" />
+        @if (f.email().touched()) {
+          @for (e of f.email().errors(); track e.kind) {
+            <span class="field-error">{{ e.message }}</span>
+          }
+        }
+      </label>
+
+      <label class="field">
+        <span class="field-label">密码</span>
+        <input class="input" type="password" [formField]="f.password"
+               [attr.autocomplete]="isRegister() ? 'new-password' : 'current-password'"
+               [class.is-invalid]="f.password().touched() && f.password().invalid()" />
+        @if (f.password().touched()) {
+          @for (e of f.password().errors(); track e.kind) {
+            <span class="field-error">{{ e.message }}</span>
+          }
+        } @else if (isRegister()) {
+          <span class="field-hint">至少 8 位</span>
+        }
+      </label>
+
+      <button class="btn submit" type="submit" [disabled]="f().submitting()">
+        @if (f().submitting()) {
+          {{ isRegister() ? '正在创建…' : '正在登录…' }}
+        } @else {
+          {{ isRegister() ? '创建账号' : '登录' }}
+        }
+      </button>
+    </form>
+  </main>
+</div>

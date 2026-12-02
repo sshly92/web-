@@ -1,0 +1,86 @@
+<header class="head">
+  <h1 class="serif">新建一场面试</h1>
+  <p class="sub">面试官会按你设定的场景出题，并根据回答决定是否追问。</p>
+</header>
+
+@if (serverError()) {
+  <div class="banner" role="alert">
+    {{ serverError() }}
+    @if (activeId(); as id) {
+      <a [routerLink]="['/interview', id]">去继续那场面试</a>
+    }
+  </div>
+}
+
+<form [formRoot]="f" novalidate class="form">
+  <fieldset class="group">
+    <legend class="field-label">场景</legend>
+    <div class="scenes">
+      @for (s of scenes; track s.value) {
+        <label class="scene" [class.selected]="f.scene().value() === s.value">
+          <input type="radio" [value]="s.value" [formField]="f.scene" class="visually-hidden" />
+          <span class="scene-name serif">{{ s.label }}</span>
+          <span class="scene-hint">{{ s.hint }}</span>
+        </label>
+      }
+    </div>
+  </fieldset>
+
+  <div class="field">
+    <label class="field-label" for="position">{{ positionLabel() }}</label>
+    <input id="position" class="input" [formField]="f.position" placeholder="例如：前端开发实习生"
+           [class.is-invalid]="f.position().touched() && f.position().invalid()" />
+    @if (f.position().touched()) {
+      @for (e of f.position().errors(); track e.kind) {
+        <span class="field-error">{{ e.message }}</span>
+      }
+    }
+    <div class="chips" aria-label="常用选项">
+      @for (s of suggestions(); track s) {
+        <button type="button" class="chip" [class.on]="f.position().value() === s" (click)="pick(s)">{{ s }}</button>
+      }
+    </div>
+  </div>
+
+  <div class="row2">
+    <fieldset class="group">
+      <legend class="field-label">难度</legend>
+      <div class="segmented">
+        @for (d of difficulties; track d.value) {
+          <label [class.selected]="f.difficulty().value() === d.value">
+            <input type="radio" [value]="d.value" [formField]="f.difficulty" class="visually-hidden" />
+            {{ d.label }}
+          </label>
+        }
+      </div>
+      <span class="field-hint">难度越高，同一道题被追问的次数越多。</span>
+    </fieldset>
+
+    <div class="field">
+      <label class="field-label" for="count">主问题数量：{{ f.questionCount().value() }} 道</label>
+      <input id="count" type="range" step="1" [formField]="f.questionCount" class="range" />
+      <span class="field-hint">预计用时约 {{ estimate() }} 分钟</span>
+    </div>
+  </div>
+
+  <div class="field">
+    @if (!showMaterial()) {
+      <button type="button" class="btn btn-quiet add-material" (click)="showMaterial.set(true)">添加简历或项目介绍（可选）</button>
+    } @else {
+      <label class="field-label" for="material">背景材料</label>
+      <textarea id="material" class="input" rows="7" [formField]="f.material"
+                placeholder="粘贴简历要点或项目 README。面试官会结合这些内容提问，不会保存到公开位置。"></textarea>
+      <span class="field-hint">{{ f.material().value().length }} / 6000</span>
+      @for (e of f.material().errors(); track e.kind) {
+        <span class="field-error">{{ e.message }}</span>
+      }
+    }
+  </div>
+
+  <div class="actions">
+    <button class="btn" type="submit" [disabled]="f().submitting()">
+      {{ f().submitting() ? '正在准备面试间…' : '进入面试间' }}
+    </button>
+    <a class="btn btn-quiet" routerLink="/app">取消</a>
+  </div>
+</form>

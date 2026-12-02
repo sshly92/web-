@@ -1,0 +1,268 @@
+/* MockMate design tokens
+   概念：排练用的「面试逐字稿」。面试官的问题用宋体排版，追问用紫色批注，
+   报告里用荧光笔标出候选人自己说得好的句子。其他元素保持克制。 */
+:root {
+  --paper: #eceff3;
+  --paper-deep: #e2e6ec;
+  --sheet: #ffffff;
+  --ink: #15213b;
+  --ink-soft: #2b3856;
+  --graphite: #5a6476;
+  --muted: #8790a0;
+  --rule: #c9d0da;
+  --rule-soft: #dde2e9;
+  --mark: #ffe15a;
+  --mark-soft: #fff3b0;
+  --probe: #5b3fd9;
+  --probe-soft: #ece8fd;
+  --live: #d42a3f;
+  --ok: #1f7a55;
+
+  --serif: 'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif CN', 'Songti SC', 'STSong', 'SimSun', serif;
+  --sans: 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+
+  /* 1.25 type scale */
+  --t-xs: 0.8rem;
+  --t-sm: 0.875rem;
+  --t-base: 1rem;
+  --t-md: 1.25rem;
+  --t-lg: 1.5625rem;
+  --t-xl: 1.953rem;
+  --t-2xl: 2.441rem;
+  --t-3xl: 3.815rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+
+  --radius-s: 3px;
+  --radius-m: 10px;
+  --measure: 38em;
+  --page: 72rem;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: var(--t-base);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: 'tnum' 1;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: var(--mark);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--probe);
+  outline-offset: 2px;
+}
+
+.serif {
+  font-family: var(--serif);
+}
+
+.page {
+  width: min(100% - 2.5rem, var(--page));
+  margin-inline: auto;
+}
+
+/* 荧光笔标记：报告与首页共用 */
+.mark {
+  background: linear-gradient(transparent 52%, var(--mark) 52%, var(--mark) 92%, transparent 92%);
+  padding-inline: 0.1em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: 0 var(--space-5);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-s);
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease), transform 0.1s var(--ease);
+}
+
+.btn:hover {
+  background: var(--ink-soft);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--ink);
+}
+
+.btn-ghost:hover {
+  background: var(--sheet);
+}
+
+.btn-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--graphite);
+  padding-inline: var(--space-3);
+}
+
+.btn-quiet:hover {
+  background: transparent;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.btn-danger {
+  border-color: var(--live);
+  background: transparent;
+  color: var(--live);
+}
+
+.btn-danger:hover {
+  background: var(--live);
+  color: #fff;
+}
+
+/* Form fields */
+.field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.field-label {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.field-hint {
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+
+.field-error {
+  font-size: var(--t-xs);
+  color: var(--live);
+}
+
+.input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--rule);
+  border-radius: var(--radius-s);
+  background: var(--sheet);
+  transition: border-color 0.15s var(--ease);
+}
+
+.input:hover {
+  border-color: var(--graphite);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--probe);
+  box-shadow: 0 0 0 3px var(--probe-soft);
+}
+
+.input.is-invalid {
+  border-color: var(--live);
+}
+
+textarea.input {
+  resize: vertical;
+  line-height: 1.7;
+}
+
+/* Inline banner for errors */
+.banner {
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--live);
+  background: #fbe9eb;
+  color: #7c1424;
+  font-size: var(--t-sm);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

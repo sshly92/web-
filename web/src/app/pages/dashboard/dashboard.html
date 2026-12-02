@@ -1,0 +1,98 @@
+<section class="head">
+  <div>
+    <h1 class="serif">{{ greeting }}，{{ auth.user()?.nickname }}</h1>
+    <p class="sub">
+      @if (weakest(); as w) {
+        你最近在「{{ w.label }}」上得分最低，平均 {{ w.average }} 分。下一场可以有意识地练这一项。
+      } @else {
+        完成第一场练习后，这里会告诉你最该补哪一项。
+      }
+    </p>
+  </div>
+  <a class="btn" routerLink="/app/new">开始一场面试</a>
+</section>
+
+@if (activeSession(); as s) {
+  <aside class="resume" aria-label="进行中的面试">
+    <span class="rec" aria-hidden="true"></span>
+    <p>
+      你有一场还没结束的面试：<strong>{{ s.position }}</strong>，{{ sceneLabel(s.scene) }}，共 {{ s.questionCount }} 题。
+    </p>
+    <a class="btn btn-ghost" [routerLink]="['/interview', s.id]">继续面试</a>
+  </aside>
+}
+
+<section class="figures" aria-label="练习统计">
+  @if (stats.isLoading()) {
+    <p class="loading">正在统计…</p>
+  } @else if (stats.error()) {
+    <p class="banner" role="alert">{{ errorMessage(stats.error()) }} <button class="btn btn-quiet" (click)="stats.reload()">重试</button></p>
+  } @else if (stats.value(); as st) {
+    <dl class="nums">
+      <div>
+        <dt>完成场次</dt>
+        <dd class="serif">{{ st.completed }}</dd>
+      </div>
+      <div>
+        <dt>平均分</dt>
+        <dd class="serif">{{ st.averageScore ?? '–' }}</dd>
+      </div>
+      <div>
+        <dt>最高分</dt>
+        <dd class="serif">{{ st.bestScore ?? '–' }}</dd>
+      </div>
+    </dl>
+    <div class="curve">
+      <span class="curve-label">最近得分</span>
+      <mm-sparkline [points]="trend()" />
+    </div>
+  }
+</section>
+
+<section class="history" aria-labelledby="history-title">
+  <h2 id="history-title">练习记录</h2>
+
+  @if (history.isLoading() && !history.hasValue()) {
+    <ul class="rows skeleton" aria-hidden="true">
+      @for (i of [1, 2, 3]; track i) {
+        <li class="row"><span></span><span></span><span></span></li>
+      }
+    </ul>
+  } @else if (history.error()) {
+    <p class="banner" role="alert">{{ errorMessage(history.error()) }} <button class="btn btn-quiet" (click)="history.reload()">重试</button></p>
+  } @else if (history.value(); as h) {
+    @if (h.items.length === 0) {
+      <div class="empty">
+        <p class="serif empty-line">面试官已经就位，就差你了。</p>
+        <p class="empty-hint">选一个岗位，花 10 分钟完成你的第一场模拟面试。</p>
+        <a class="btn" routerLink="/app/new">开始第一场</a>
+      </div>
+    } @else {
+      <ul class="rows">
+        @for (s of h.items; track s.id) {
+          <li class="row" [class.is-cancelled]="s.status === 'cancelled'">
+            <time class="date" [attr.datetime]="s.createdAt">{{ s.createdAt | date: 'M月d日 HH:mm' }}</time>
+            <div class="what">
+              <span class="pos">{{ s.position }}</span>
+              <span class="meta">{{ sceneLabel(s.scene) }}，{{ difficultyLabel(s.difficulty) }}，{{ s.questionCount }} 题</span>
+            </div>
+            <span class="status" [attr.data-status]="s.status">{{ statusLabel[s.status] }}</span>
+            <span class="score serif">{{ s.totalScore ?? '' }}</span>
+            @if (linkFor(s); as link) {
+              <a class="go" [routerLink]="link">{{ actionLabel(s) }}</a>
+            } @else {
+              <span class="go"></span>
+            }
+          </li>
+        }
+      </ul>
+      @if (totalPages() > 1) {
+        <nav class="pager" aria-label="分页">
+          <button class="btn btn-quiet" [disabled]="page() === 1" (click)="page.set(page() - 1)">上一页</button>
+          <span>{{ page() }} / {{ totalPages() }}</span>
+          <button class="btn btn-quiet" [disabled]="page() === totalPages()" (click)="page.set(page() + 1)">下一页</button>
+        </nav>
+      }
+    }
+  }
+</section>

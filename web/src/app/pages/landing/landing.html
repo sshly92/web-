@@ -1,0 +1,99 @@
+<header class="page top">
+  <mm-wordmark />
+  <nav class="top-actions">
+    @if (auth.isLoggedIn()) {
+      <a class="btn" routerLink="/app">进入练习台</a>
+    } @else {
+      <a class="btn btn-quiet" routerLink="/login">登录</a>
+      <a class="btn btn-ghost" routerLink="/register">注册</a>
+    }
+  </nav>
+</header>
+
+<main>
+  <section class="page hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <h1 id="hero-title" class="serif"><span>被追问一次，</span><span>比背十遍答案有用。</span></h1>
+      <p class="lede">
+        MockMate 的 AI 面试官会顺着你的回答往下问。说得含糊，它就追问细节；说得漂亮，它会换个角度再考你。练完拿到一份逐题点评。
+      </p>
+      <div class="cta">
+        @if (auth.isLoggedIn()) {
+          <a class="btn" routerLink="/app/new">开始一场面试</a>
+        } @else {
+          <a class="btn" routerLink="/register">免费开始练习</a>
+          <a class="btn btn-quiet" routerLink="/login">我已有账号</a>
+        }
+      </div>
+      <p class="scenes">适合技术面试、HR 面试和课程项目答辩</p>
+    </div>
+
+    <figure class="transcript" aria-label="一段模拟面试示例">
+      <div class="transcript-head">
+        <span class="rec" [class.on]="playing()" aria-hidden="true"></span>
+        <span>第 1 题，技术面试，前端开发实习生</span>
+      </div>
+      <ol class="lines">
+        @for (line of lines(); track $index) {
+          <li class="line" [class.is-candidate]="line.who === 'candidate'" [class.is-probe]="!!line.probe" [class.visible]="line.visible">
+            <span class="who">{{ line.who === 'interviewer' ? (line.probe ? '追问' : '面试官') : '你' }}</span>
+            <p class="say" [class.serif]="line.who === 'interviewer'">
+              {{ line.shown }}@if (line.visible && !line.done) {<span class="caret" aria-hidden="true"></span>}
+            </p>
+            @if (line.probe && line.visible) {
+              <span class="probe-note">{{ line.probe }}</span>
+            }
+          </li>
+        }
+      </ol>
+      <figcaption>
+        <button type="button" class="btn btn-quiet replay" (click)="play()" [disabled]="playing()">再看一遍</button>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section class="page flow" aria-labelledby="flow-title">
+    <h2 id="flow-title" class="serif">一场练习怎么进行</h2>
+    <ol class="steps">
+      <li>
+        <span class="step-no serif">1</span>
+        <h3>设定场景</h3>
+        <p>选择技术面、HR 面或项目答辩，填上目标岗位。可以贴一段简历或项目 README，问题会更贴近你的经历。</p>
+      </li>
+      <li>
+        <span class="step-no serif">2</span>
+        <h3>回答，然后被追问</h3>
+        <p>面试官逐字说出问题。你答得越笼统，它越会抓住细节往下问。是否追问由服务端判断，不会因为你刷新页面而重来。</p>
+      </li>
+      <li>
+        <span class="step-no serif">3</span>
+        <h3>拿到逐题报告</h3>
+        <p>五个维度打分，每道题都有点评。你说得好的句子会被标出来，下次知道该保留什么。</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="page sample" aria-labelledby="sample-title">
+    <div class="sample-score">
+      <span class="score serif">82</span>
+      <span class="score-label">本场得分</span>
+    </div>
+    <div class="sample-body">
+      <h2 id="sample-title" class="serif">报告会告诉你哪句话说对了</h2>
+      <blockquote>
+        "<span class="mark">首先我会看监控确认是哪个接口变慢</span>，然后逐层排查数据库和缓存，<span class="mark">最终定位到缺少索引导致的全表扫描</span>。"
+      </blockquote>
+      <p class="sample-comment">排查顺序清晰，有具体结论。可以补充修复后的响应时间，让结果更有说服力。</p>
+    </div>
+  </section>
+
+  <section class="page closing">
+    <p class="serif closing-line">下一场真正的面试之前，先在这里被问倒几次。</p>
+    <a class="btn" [routerLink]="auth.isLoggedIn() ? '/app/new' : '/register'">开始练习</a>
+  </section>
+</main>
+
+<footer class="page foot">
+  <span>MockMate，《Web 应用技术》课程项目</span>
+  <span>Angular + Fastify</span>
+</footer>

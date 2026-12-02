@@ -1,0 +1,93 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+.side {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: var(--space-6) var(--space-7);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.side :is(mm-wordmark) {
+  --ink: var(--paper);
+}
+
+.side-quote {
+  align-self: center;
+  max-width: 22em;
+}
+
+.side-who {
+  display: block;
+  margin-bottom: var(--space-3);
+  font-size: var(--t-sm);
+  color: var(--mark);
+}
+
+.side-quote p {
+  font-size: var(--t-2xl);
+  line-height: 1.4;
+}
+
+.side-foot {
+  font-size: var(--t-sm);
+  color: color-mix(in srgb, var(--paper) 65%, transparent);
+}
+
+.main {
+  align-self: center;
+  width: min(100% - 3rem, 24rem);
+  margin-inline: auto;
+  padding-block: var(--space-7);
+}
+
+.mobile-mark {
+  display: none;
+  margin-bottom: var(--space-6);
+}
+
+h1 {
+  font-size: var(--t-xl);
+}
+
+.sub {
+  margin: var(--space-2) 0 var(--space-6);
+  color: var(--graphite);
+  font-size: var(--t-sm);
+}
+
+.sub a {
+  color: var(--probe);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.banner {
+  margin-bottom: var(--space-5);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.submit {
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 820px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .side {
+    display: none;
+  }
+  .mobile-mark {
+    display: block;
+  }
+}

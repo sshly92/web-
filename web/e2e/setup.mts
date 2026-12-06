@@ -2,9 +2,6 @@ import { readFile, stat } from 'node:fs/promises';
 import { loadEnvFile } from 'node:process';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MockAiProvider } from '../../server/src/ai/mock.ts';
-import { buildApp } from '../../server/src/app.ts';
-import { migrateDb, openDb } from '../../server/src/db.ts';
 
 const root = fileURLToPath(new URL('../dist/web/browser', import.meta.url));
 const types: Record<string, string> = {
@@ -34,6 +31,12 @@ export default async function setup() {
   }
   if (!process.env.TEST_DATABASE_URL) throw new Error('Set TEST_DATABASE_URL before running browser tests.');
   await stat(resolve(root, 'index.html'));
+
+  const [{ MockAiProvider }, { buildApp }, { migrateDb, openDb }] = await Promise.all([
+    import('../../server/src/ai/mock.ts'),
+    import('../../server/src/app.ts'),
+    import('../../server/src/db.ts'),
+  ]);
 
   const url = new URL(process.env.TEST_DATABASE_URL);
   const controller = openDb(url.toString());

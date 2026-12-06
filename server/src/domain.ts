@@ -1,6 +1,13 @@
 export type Scene = 'tech' | 'hr' | 'defense';
+export type MaterialType = 'resume' | 'readme';
+export const MAX_BACKGROUND_CHARS = 6000;
+export const MAX_ANSWER_CHARS = 4000;
 export type Difficulty = 'junior' | 'middle' | 'senior';
-export type SessionStatus = 'in_progress' | 'evaluating' | 'completed' | 'cancelled';
+export const SESSION_STATUSES = ['in_progress', 'paused', 'evaluating', 'completed', 'cancelled'] as const;
+export type SessionStatus = (typeof SESSION_STATUSES)[number];
+export const SESSION_ACTIONS = ['pause', 'resume', 'finish', 'cancel'] as const;
+export type SessionAction = (typeof SESSION_ACTIONS)[number];
+export const DEFAULT_SESSION_TIMEOUT_MINUTES = 60;
 export type TurnRole = 'interviewer' | 'candidate';
 export type TurnKind = 'question' | 'followup' | 'closing' | 'answer';
 export type InterviewerKind = Exclude<TurnKind, 'answer'>;
@@ -28,8 +35,25 @@ export interface Session {
   status: SessionStatus;
   currentQuestion: number;
   followupsOnCurrent: number;
+  bankId: string | null;
+  assignmentId: string | null;
+  /** 从题库抽出的主问题，按顺序使用；不足的部分由 AI 生成 */
+  questionPlan: string[];
+  version: number;
+  deadlineAt: string;
+  pausedAt: string | null;
+  timedOut: boolean;
   createdAt: string;
   endedAt: string | null;
+}
+
+export type Role = 'student' | 'coach' | 'admin';
+
+export interface CurrentUser {
+  id: string;
+  email: string;
+  nickname: string;
+  role: Role;
 }
 
 export interface Turn {
@@ -49,6 +73,10 @@ export interface Report {
   items: { questionIndex: number; question: string; score: number; comment: string; highlights: string[] }[];
   suggestions: string[];
   createdAt: string;
+  coachComment?: string | null;
+  coachCommentedAt?: string | null;
 }
 
-export type Evaluation = Omit<Report, 'sessionId' | 'createdAt'>;
+export type Evaluation = Omit<Report, 'sessionId' | 'createdAt' | 'coachComment' | 'coachCommentedAt'>;
+export const DEFAULT_AI_DAILY_QUOTA = 120;
+export const MAX_AI_DAILY_QUOTA = 1_000_000;

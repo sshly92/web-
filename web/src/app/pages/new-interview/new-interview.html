@@ -64,7 +64,44 @@
   </div>
 
   <div class="field">
-    @if (!showMaterial()) {
+    <label class="field-label" for="question-source">主问题来源</label>
+    <select id="question-source" #source class="input" (change)="bankId.set(source.value)">
+      <option value="" [selected]="bankId() === ''">AI 根据场景出题</option>
+      @if (bankOptions.hasValue()) {
+        @for (bank of bankOptions.value(); track bank.id) {
+          <option [value]="bank.id" [selected]="bankId() === bank.id">{{ bank.name }}（{{ bank.questionCount }} 道题）</option>
+        }
+      }
+    </select>
+    @if (bankOptions.error()) {
+      <span class="field-hint">暂时无法读取题库。<button type="button" class="btn btn-quiet btn-sm" (click)="bankOptions.reload()">重试</button></span>
+    } @else if (bankOptions.isLoading()) {
+      <span class="field-hint" role="status">正在加载当前场景的题库…</span>
+    } @else if (bankId()) {
+      <span class="field-hint">优先从题库抽题，题量不足时由 AI 补齐。</span>
+    }
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="material-source">从材料库选择（可选）</label>
+    <select id="material-source" #materialSource class="input" (change)="materialId.set(materialSource.value)">
+      <option value="" [selected]="materialId() === ''">请选择材料</option>
+      @if (materialOptions.hasValue()) {
+        @for (item of materialOptions.value(); track item.id) {
+          <option [value]="item.id" [selected]="materialId() === item.id">{{ item.fileName }}</option>
+        }
+      }
+    </select>
+    @if (materialOptions.error()) {
+      <span class="field-hint">暂时无法读取材料。<button type="button" class="btn btn-quiet btn-sm" (click)="materialOptions.reload()">重试</button></span>
+    } @else if (!materialOptions.hasValue()) {
+      <span class="field-hint" role="status">正在加载材料库…</span>
+    } @else if (!materialOptions.value().length) {
+      <span class="field-hint">材料库为空。<a routerLink="/app/materials">上传材料</a></span>
+    }
+    @if (materialId()) {
+      <span class="field-hint">面试将使用这份材料作为提问背景。</span>
+    } @else if (!showMaterial()) {
       <button type="button" class="btn btn-quiet add-material" (click)="showMaterial.set(true)">添加简历或项目介绍（可选）</button>
     } @else {
       <label class="field-label" for="material">背景材料</label>

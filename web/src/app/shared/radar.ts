@@ -56,5 +56,5 @@ export class Radar {
 
   protected readonly dots = computed(() => this.data().map((d, i) => this.point(i, d.score)));
   protected readonly shape = computed(() => this.dots().map((p) => `${p.x},${p.y}`).join(' '));
-  protected readonly label = computed(() => this.data().map((d) => `${d.label} ${d.score} 分`).join('，'));
+  protected readonly label = computed(() => `五维雷达图，${this.data().map((d) => `${d.label} ${d.score} 分`).join('，')}`);
 }

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 import { MockAiProvider } from '../src/ai/mock.ts';
+import { OpenAiCompatibleProvider } from '../src/ai/openai.ts';
 import type { AiProvider } from '../src/ai/provider.ts';
 import { buildApp } from '../src/app.ts';
-import { openDb } from '../src/db.ts';
+import { DIMENSIONS } from '../src/domain.ts';
+import { testDatabase } from './postgres.ts';
 
 type App = Awaited<ReturnType<typeof buildApp>>;
 
@@ -19,7 +21,8 @@ function parseSse(payload: string) {
 }
 
 async function setup(ai: AiProvider = new MockAiProvider()) {
-  const app = await buildApp({ db: openDb(':memory:'), ai, jwtSecret: 'test-secret' });
+  const { db } = await testDatabase();
+  const app = await buildApp({ db, ai, jwtSecret: 'test-secret' });
   return app;
 }
 
@@ -35,6 +38,22 @@ async function register(app: App, email = 'a@example.com') {
 }
 
 const newSession = { scene: 'tech', position: '前端开发实习生', difficulty: 'junior', questionCount: 3 };
+
+it('reports database readiness and returns a safe 503 if the probe fails', async (t) => {
+  const app = await setup();
+  t.after(() => app.close());
+  const ready = await app.inject({ method: 'GET', url: '/api/health' });
+  assert.equal(ready.statusCode, 200, ready.body);
+  assert.deepEqual(ready.json(), { status: 'ok', ai: 'mock' });
+
+  t.mock.method(app.db.$client, 'query', async () => {
+    throw new Error('simulated database failure');
+  });
+  const unready = await app.inject({ method: 'GET', url: '/api/health' });
+  assert.equal(unready.statusCode, 503, unready.body);
+  assert.equal(unready.json().error.code, 'DATABASE_UNAVAILABLE');
+  assert.doesNotMatch(unready.body, /simulated database failure/);
+});
 
 describe('auth', () => {
   let app: App;
@@ -157,5 +176,122 @@ describe('interview flow', () => {
     const res = await app2.inject({ method: 'POST', url: `/api/sessions/${id}/report`, headers: a });
     assert.equal(res.statusCode, 502);
     assert.equal(res.json().error.code, 'AI_INVALID_OUTPUT');
+  });
+});
+
+describe('OpenAI-compatible provider', () => {
+  const opts = { apiKey: 'test-key', baseUrl: 'https://model.example.test/v1/', model: 'test-model' };
+
+  function streamResponse(data: string) {
+    const bytes = new TextEncoder().encode(data);
+    let offset = 0;
+    return new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset === bytes.length) {
+          controller.close();
+          return;
+        }
+        const end = Math.min(offset + 2, bytes.length);
+        controller.enqueue(bytes.subarray(offset, end));
+        offset = end;
+      },
+    }), { headers: { 'Content-Type': 'text/event-stream' } });
+  }
+
+  it('streams fragmented Chinese text, sends interview context, and retries an invalid report response', async (t) => {
+    const question = '请解释浏览器的事件循环。';
+    const followup = '微任务会在什么时候清空？';
+    const answer = '同步代码先进入调用栈。';
+    const material = '候选人用 Angular 写过前端应用。标签示例为 <note>。';
+    const evaluation = {
+      totalScore: 75,
+      summary: '已说清调用栈，可以补充微任务的执行时机。',
+      dimensions: DIMENSIONS.map(({ key, label }) => ({ key, label, score: 75, comment: '有具体内容' })),
+      items: [{ questionIndex: 1, question, score: 75, comment: '补充执行顺序', highlights: [answer] }],
+      suggestions: ['用一段具体的异步代码举例。'],
+    };
+    const replies = [
+      streamResponse(`: keepalive\r\n\r\ndata: {"choices":[\r\ndata: {"delta":{"content":"${question}"}}]}\r\n\r\ndata: [DONE]\r\n\r\n`),
+      streamResponse(`data: {"choices":[{"delta":{"content":"${followup}"}}]}\ndata: \n\ndata: {"choices":[{"finish_reason":"stop"}]}\n\n`),
+      new Response('<html>temporary gateway page</html>', { headers: { 'Content-Type': 'text/html' } }),
+      Response.json({ choices: [{ message: { content: JSON.stringify({ ...evaluation, totalScore: 101 }) } }] }),
+      Response.json({ choices: [{ message: { content: JSON.stringify(evaluation) } }] }),
+    ];
+    const upstream: { url: string; authorization: string | null; body: { model: string; stream?: boolean; messages: { role: string; content: string }[]; response_format?: object } }[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      upstream.push({ url, authorization: new Headers(init.headers).get('Authorization'), body: JSON.parse(init.body as string) });
+      const response = replies.shift();
+      assert.ok(response, 'an unexpected upstream request was sent');
+      return response;
+    });
+
+    const app = await setup(new OpenAiCompatibleProvider(opts));
+    t.after(() => app.close());
+    const headers = await register(app);
+    const created = await app.inject({ method: 'POST', url: '/api/sessions', headers, payload: { ...newSession, material } });
+    assert.equal(created.statusCode, 201, created.body);
+    const url = `/api/sessions/${created.json().id}`;
+    const first = parseSse((await app.inject({ method: 'POST', url: `${url}/advance`, headers, payload: {} })).payload);
+    assert.equal(first.find((event) => event.event === 'delta')?.data.text, question);
+    assert.equal(first.at(-1)?.data.turn.content, question);
+    const second = parseSse((await app.inject({ method: 'POST', url: `${url}/advance`, headers, payload: { answer } })).payload);
+    assert.equal(second.at(-1)?.data.turn.kind, 'followup');
+    assert.equal(second.at(-1)?.data.turn.content, followup);
+
+    const finished = await app.inject({ method: 'PATCH', url, headers, payload: { action: 'finish' } });
+    assert.equal(finished.json().status, 'evaluating');
+    const report = await app.inject({ method: 'POST', url: `${url}/report`, headers });
+    assert.equal(report.statusCode, 201, report.body);
+    assert.equal(report.json().totalScore, 75);
+    assert.equal((await app.inject({ method: 'GET', url, headers })).json().status, 'completed');
+
+    assert.equal(upstream.length, 5);
+    for (const req of upstream) {
+      assert.equal(req.url, 'https://model.example.test/v1/chat/completions');
+      assert.equal(req.authorization, 'Bearer test-key');
+      assert.equal(req.body.model, 'test-model');
+    }
+    assert.equal(upstream[0].body.stream, true);
+    assert.ok(upstream[0].body.messages.every((message) => message.role !== 'system' || !message.content.includes('候选人用 Angular')));
+    assert.ok(upstream[0].body.messages.some((message) => message.role === 'user' && message.content.includes('&lt;note&gt;')));
+    assert.ok(upstream[1].body.messages.some((message) => message.role === 'user' && message.content.includes(`<user_answer>${answer}</user_answer>`)));
+    assert.ok(upstream[2].body.messages.some((message) => message.role === 'user' && message.content.includes(`<user_answer>${answer}</user_answer>`)));
+    assert.deepEqual(upstream[2].body.response_format, { type: 'json_object' });
+  });
+
+  it('keeps an interrupted or shortened question out of the transcript and allows a retry', async (t) => {
+    const partial = '请举一个';
+    const complete = '请举一个事件循环的例子。';
+    const upstream = [
+      streamResponse(`data: {"choices":[{"delta":{"content":"${partial}"}}]}\n\n`),
+      streamResponse(`data: {"choices":[{"delta":{"content":"${partial}"}}]}\n\ndata: {"choices":[{"finish_reason":"length"}]}\n\ndata: [DONE]\n\n`),
+      streamResponse(`data: {"choices":[{"delta":{"content":"${complete}"},"finish_reason":"stop"}]}\r\r`),
+    ];
+    t.mock.method(globalThis, 'fetch', async () => {
+      const response = upstream.shift();
+      assert.ok(response, 'an unexpected upstream request was sent');
+      return response;
+    });
+
+    const app = await setup(new OpenAiCompatibleProvider(opts));
+    t.after(() => app.close());
+    const headers = await register(app);
+    const created = await app.inject({ method: 'POST', url: '/api/sessions', headers, payload: newSession });
+    assert.equal(created.statusCode, 201, created.body);
+    const url = `/api/sessions/${created.json().id}`;
+    const advance = () => app.inject({ method: 'POST', url: `${url}/advance`, headers, payload: {} });
+    for (let i = 0; i < 2; i++) {
+      const events = parseSse((await advance()).payload);
+      assert.equal(events.at(-1)?.event, 'error');
+      assert.equal(events.at(-1)?.data.error.code, 'AI_UPSTREAM_ERROR');
+      const detail = (await app.inject({ method: 'GET', url, headers })).json();
+      assert.deepEqual(detail.turns, []);
+      assert.equal(detail.currentQuestion, 0);
+    }
+
+    const result = parseSse((await advance()).payload);
+    assert.equal(result.at(-1)?.event, 'done');
+    assert.equal(result.at(-1)?.data.turn.content, complete);
+    assert.equal(result.at(-1)?.data.session.currentQuestion, 1);
   });
 });

@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mockmate
+      POSTGRES_DB: mockmate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://mockmate:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/mockmate
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      TRUSTED_PROXY_HOPS: '1'
+      SESSION_TIMEOUT_MINUTES: ${SESSION_TIMEOUT_MINUTES:-60}
+      ADVANCE_RATE_LIMIT: ${ADVANCE_RATE_LIMIT:-20}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
+      AI_MODEL: ${AI_MODEL:-deepseek-chat}
+      AI_DAILY_QUOTA: ${AI_DAILY_QUOTA:-120}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+    command: ["sh", "-c", "node scripts/migrate.ts && exec node src/server.ts"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  nginx:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    ports:
+      - '${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:80'
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

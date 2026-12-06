@@ -95,6 +95,15 @@ dd {
   font-size: var(--t-sm);
 }
 
+.ai-quota {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-3);
+  color: var(--graphite);
+  font-size: var(--t-sm);
+}
+
 .history {
   margin-top: var(--space-7);
 }

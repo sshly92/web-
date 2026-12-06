@@ -5,6 +5,8 @@ export interface InterviewerRequest {
   turns: Turn[];
   kind: InterviewerKind;
   questionIndex: number;
+  /** 题库指定的主问题；为空时由 AI 自行出题 */
+  presetQuestion?: string;
   signal?: AbortSignal;
 }
 

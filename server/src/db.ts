@@ -1,69 +1,65 @@
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import type { SQL } from 'drizzle-orm';
+import pg from 'pg';
+import * as schema from './db-schema.ts';
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS users (
-  id            TEXT PRIMARY KEY,
-  email         TEXT NOT NULL UNIQUE,
-  nickname      TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'coach', 'admin')),
-  created_at    TEXT NOT NULL
-);
+const migrationsFolder = fileURLToPath(new URL('../drizzle/', import.meta.url));
 
-CREATE TABLE IF NOT EXISTS sessions (
-  id                 TEXT PRIMARY KEY,
-  user_id            TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  scene              TEXT NOT NULL CHECK (scene IN ('tech', 'hr', 'defense')),
-  position           TEXT NOT NULL,
-  difficulty         TEXT NOT NULL CHECK (difficulty IN ('junior', 'middle', 'senior')),
-  question_count     INTEGER NOT NULL,
-  material           TEXT,
-  status             TEXT NOT NULL CHECK (status IN ('in_progress', 'evaluating', 'completed', 'cancelled')),
-  current_question   INTEGER NOT NULL DEFAULT 0,
-  followups_on_current INTEGER NOT NULL DEFAULT 0,
-  created_at         TEXT NOT NULL,
-  ended_at           TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, created_at DESC);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_sessions_one_active ON sessions(user_id) WHERE status = 'in_progress';
-
-CREATE TABLE IF NOT EXISTS turns (
-  id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id     TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-  seq            INTEGER NOT NULL,
-  role           TEXT NOT NULL CHECK (role IN ('interviewer', 'candidate')),
-  kind           TEXT NOT NULL CHECK (kind IN ('question', 'followup', 'closing', 'answer')),
-  question_index INTEGER NOT NULL,
-  content        TEXT NOT NULL,
-  created_at     TEXT NOT NULL,
-  UNIQUE (session_id, seq)
-);
-
-CREATE TABLE IF NOT EXISTS reports (
-  session_id  TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-  total_score INTEGER NOT NULL,
-  summary     TEXT NOT NULL,
-  dimensions  TEXT NOT NULL,
-  items       TEXT NOT NULL,
-  suggestions TEXT NOT NULL,
-  created_at  TEXT NOT NULL
-);
-`;
-
-export type Db = DatabaseSync;
-
-export function openDb(file: string): Db {
-  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  db.exec(SCHEMA);
-  return db;
+export function openDb(connectionString: string) {
+  const pool = new pg.Pool({ connectionString, options: '-c search_path=public', max: 10, connectionTimeoutMillis: 5_000 });
+  return drizzle(pool, { schema });
 }
 
-export function isUniqueViolation(err: unknown): boolean {
-  return err instanceof Error && err.message.includes('UNIQUE constraint failed');
+export type Db = ReturnType<typeof openDb>;
+export type QueryDb = Pick<Db, 'execute'>;
+
+export async function migrateDb(db: Db) {
+  const client = await db.$client.connect();
+  const lockName = 'mockmate:migrate';
+  try {
+    await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [lockName]);
+    await migrate(drizzle(client), {
+      migrationsFolder,
+      migrationsSchema: 'drizzle',
+    });
+  } finally {
+    // A dedicated session owns this lock and runs the entire migration.
+    try {
+      await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [lockName]);
+      client.release();
+    } catch {
+      client.release(true);
+    }
+  }
+}
+
+export async function all<T extends Record<string, unknown>>(db: QueryDb, query: SQL) {
+  return (await db.execute(query)).rows as T[];
+}
+
+export async function first<T extends Record<string, unknown>>(db: QueryDb, query: SQL): Promise<T | undefined> {
+  return (await all<T>(db, query))[0];
+}
+
+export function isUniqueViolation(error: unknown, constraint: string) {
+  let cause = error;
+  while (cause instanceof Error) {
+    if ('code' in cause && cause.code === '23505' && 'constraint' in cause && cause.constraint === constraint) return true;
+    cause = cause.cause;
+  }
+  return false;
 }
 
 export const now = () => new Date().toISOString();
+export const asIso = (value: unknown) => new Date(value as string | Date).toISOString();
+
+/** 本地日期（YYYY-MM-DD），用于按天统计 AI 用量 */
+export const today = (at = new Date()) => at.toLocaleDateString('sv-SE');
+
+export function nextDailyReset(at: Date) {
+  const midnight = new Date(at);
+  midnight.setHours(24, 0, 0, 0);
+  return midnight;
+}

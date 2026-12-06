@@ -1,3 +1,5 @@
+import { MAX_AI_DAILY_QUOTA, MAX_ANSWER_CHARS, MAX_BACKGROUND_CHARS, SESSION_ACTIONS, SESSION_STATUSES } from './domain.ts';
+
 const errorResponse = {
   type: 'object',
   properties: {
@@ -24,7 +26,28 @@ export const userSchema = {
     email: { type: 'string' },
     nickname: { type: 'string' },
     role: { type: 'string', enum: ['student', 'coach', 'admin'] },
+    targetPosition: { type: ['string', 'null'] },
     createdAt: { type: 'string' },
+  },
+} as const;
+
+export const updateProfileBody = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    nickname: { type: 'string', minLength: 1, maxLength: 24 },
+    targetPosition: { type: ['string', 'null'], maxLength: 40 },
+  },
+} as const;
+
+export const changePasswordBody = {
+  type: 'object',
+  required: ['currentPassword', 'newPassword'],
+  additionalProperties: false,
+  properties: {
+    currentPassword: { type: 'string', maxLength: 72 },
+    newPassword: { type: 'string', minLength: 8, maxLength: 72 },
   },
 } as const;
 
@@ -49,24 +72,155 @@ export const loginBody = {
   },
 } as const;
 
+const sceneProp = { type: 'string', enum: ['tech', 'hr', 'defense'] } as const;
+const difficultyProp = { type: 'string', enum: ['junior', 'middle', 'senior'] } as const;
+const questionCountProp = { type: 'integer', minimum: 3, maximum: 8 } as const;
+
+/** 两种创建方式：自定义参数（可选题库），或直接领取训练营任务 */
 export const createSessionBody = {
   type: 'object',
-  required: ['scene', 'position', 'difficulty', 'questionCount'],
+  additionalProperties: false,
+  anyOf: [{ required: ['assignmentId'] }, { required: ['scene', 'position', 'difficulty', 'questionCount'] }],
+  properties: {
+    scene: sceneProp,
+    position: { type: 'string', minLength: 1, maxLength: 40 },
+    difficulty: difficultyProp,
+    questionCount: questionCountProp,
+    material: { type: 'string', maxLength: MAX_BACKGROUND_CHARS },
+    materialId: { type: 'string', minLength: 1, maxLength: 64 },
+    bankId: { type: 'string', minLength: 1, maxLength: 64 },
+    assignmentId: { type: 'string', minLength: 1, maxLength: 64 },
+  },
+} as const;
+
+export const coachCommentBody = {
+  type: 'object',
+  required: ['coachComment'],
+  additionalProperties: false,
+  properties: { coachComment: { type: ['string', 'null'], maxLength: 1000 } },
+} as const;
+
+export const bankBody = {
+  type: 'object',
+  required: ['name', 'scene'],
   additionalProperties: false,
   properties: {
-    scene: { type: 'string', enum: ['tech', 'hr', 'defense'] },
-    position: { type: 'string', minLength: 1, maxLength: 40 },
-    difficulty: { type: 'string', enum: ['junior', 'middle', 'senior'] },
-    questionCount: { type: 'integer', minimum: 3, maximum: 8 },
-    material: { type: 'string', maxLength: 6000 },
+    name: { type: 'string', minLength: 1, maxLength: 40 },
+    description: { type: 'string', maxLength: 300 },
+    scene: sceneProp,
+    visibility: { type: 'string', enum: ['private', 'public'], default: 'private' },
   },
+} as const;
+
+export const bankPatchBody = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: bankBody.properties,
+} as const;
+
+export const questionBody = {
+  type: 'object',
+  required: ['content'],
+  additionalProperties: false,
+  properties: {
+    content: { type: 'string', minLength: 4, maxLength: 300 },
+    keyPoints: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 60 }, default: [] },
+    difficulty: { ...difficultyProp, default: 'middle' },
+  },
+} as const;
+
+export const questionPatchBody = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: questionBody.properties,
+} as const;
+
+export const bankListQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    scope: { type: 'string', enum: ['mine', 'public', 'available'], default: 'available' },
+    scene: sceneProp,
+  },
+} as const;
+
+export const campBody = {
+  type: 'object',
+  required: ['name'],
+  additionalProperties: false,
+  properties: {
+    name: { type: 'string', minLength: 1, maxLength: 40 },
+    description: { type: 'string', maxLength: 300 },
+  },
+} as const;
+
+export const joinCampBody = {
+  type: 'object',
+  required: ['inviteCode'],
+  additionalProperties: false,
+  properties: { inviteCode: { type: 'string', minLength: 4, maxLength: 16 } },
+} as const;
+
+export const assignmentBody = {
+  type: 'object',
+  required: ['title', 'scene', 'position', 'difficulty', 'questionCount'],
+  additionalProperties: false,
+  properties: {
+    title: { type: 'string', minLength: 1, maxLength: 40 },
+    scene: sceneProp,
+    position: { type: 'string', minLength: 1, maxLength: 40 },
+    difficulty: difficultyProp,
+    questionCount: questionCountProp,
+    bankId: { type: ['string', 'null'], maxLength: 64 },
+    dueAt: { type: ['string', 'null'], format: 'date-time' },
+  },
+} as const;
+
+export const memberParams = {
+  type: 'object',
+  required: ['id', 'userId'],
+  properties: { id: { type: 'string', maxLength: 64 }, userId: { type: 'string', maxLength: 64 } },
+} as const;
+
+export const adminUsersQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    q: { type: 'string', maxLength: 60 },
+    role: { type: 'string', enum: ['student', 'coach', 'admin'] },
+    page: { type: 'integer', minimum: 1, default: 1 },
+    pageSize: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+  },
+} as const;
+
+export const aiQuotaBody = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['aiDailyQuota'],
+  properties: { aiDailyQuota: { type: 'integer', minimum: 0, maximum: MAX_AI_DAILY_QUOTA } },
+} as const;
+
+export const roleBody = {
+  type: 'object',
+  required: ['role'],
+  additionalProperties: false,
+  properties: { role: { type: 'string', enum: ['student', 'coach', 'admin'] } },
+} as const;
+
+export const reviewBody = {
+  type: 'object',
+  required: ['decision'],
+  additionalProperties: false,
+  properties: { decision: { type: 'string', enum: ['approved', 'rejected'] } },
 } as const;
 
 export const advanceBody = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    answer: { type: 'string', minLength: 1, maxLength: 3000 },
+    answer: { type: 'string', minLength: 1, maxLength: MAX_ANSWER_CHARS },
   },
 } as const;
 
@@ -75,7 +229,7 @@ export const patchSessionBody = {
   required: ['action'],
   additionalProperties: false,
   properties: {
-    action: { type: 'string', enum: ['finish', 'cancel'] },
+    action: { type: 'string', enum: SESSION_ACTIONS },
   },
 } as const;
 
@@ -89,9 +243,18 @@ export const listQuery = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    status: { type: 'string', enum: ['in_progress', 'evaluating', 'completed', 'cancelled'] },
+    status: { type: 'string', enum: SESSION_STATUSES },
     page: { type: 'integer', minimum: 1, default: 1 },
     pageSize: { type: 'integer', minimum: 1, maximum: 50, default: 10 },
+  },
+} as const;
+
+export const materialsListQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    page: { type: 'integer', minimum: 1, maximum: 100_000, default: 1 },
+    pageSize: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
   },
 } as const;
 

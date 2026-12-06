@@ -5,15 +5,18 @@
       <span class="bar-pos">{{ s.position }}</span>
       <span class="bar-meta">{{ sceneLabel(s.scene) }}，{{ difficultyLabel(s.difficulty) }}</span>
     </div>
-    <div class="bar-clock" [class.live]="s.status === 'in_progress'">
-      <span class="rec" aria-hidden="true"></span>
-      <span class="visually-hidden">已用时</span>
-      <time>{{ elapsed() }}</time>
-    </div>
+    @if (s.status === 'in_progress' || s.status === 'paused') {
+      <div class="bar-clock" [class.live]="s.status === 'in_progress'">
+        <span class="rec" aria-hidden="true"></span>
+        <span class="visually-hidden">剩余时间</span>
+        <time>{{ remaining() }}</time>
+      </div>
+    }
     <div class="bar-actions">
       @if (s.status === 'in_progress') {
-        <button type="button" class="btn btn-ghost" [disabled]="!hasAnswered() || !!streaming()" (click)="finishEarly()">结束并评分</button>
-        <button type="button" class="btn btn-quiet" [disabled]="!!streaming()" (click)="cancel()">放弃</button>
+        <button type="button" class="btn btn-ghost" [disabled]="advancing() || changingStatus()" (click)="togglePause('pause')">暂停面试</button>
+        <button type="button" class="btn btn-ghost" [disabled]="!hasAnswered() || advancing() || changingStatus()" (click)="finishEarly()">结束并评分</button>
+        <button type="button" class="btn btn-quiet" [disabled]="advancing() || changingStatus()" (click)="cancel()">放弃</button>
       } @else {
         <a class="btn btn-quiet" routerLink="/app">返回练习台</a>
       }
@@ -25,11 +28,12 @@
   <main class="state">
     <p class="serif state-line">这场面试打不开。</p>
     <p class="banner" role="alert">{{ loadError() }}</p>
+    <button type="button" class="btn btn-ghost" (click)="load()">重试</button>
     <a class="btn" routerLink="/app">返回练习台</a>
   </main>
 } @else if (!session()) {
   <main class="state" aria-busy="true">
-    <p class="state-hint">正在进入面试间…</p>
+    <p class="state-hint loading-skeleton" role="status">正在进入面试间…</p>
   </main>
 } @else {
   <div class="room">
@@ -78,25 +82,33 @@
         }
       </ol>
 
-      @if (actionError()) {
+      @if (actionError(); as error) {
         <div class="banner error-row" role="alert">
-          <span>{{ actionError() }}</span>
+          <span>{{ error.message }}@if (error.resetsAt) {。额度将在 {{ error.resetsAt | date: 'M月d日 HH:mm' }} 重置。}</span>
           @if (session()?.status === 'in_progress') {
             <button type="button" class="btn btn-quiet" (click)="retry()">重试</button>
           }
         </div>
       }
 
-      @if (session()?.status === 'evaluating') {
+      @if (session()?.status === 'paused') {
+        <section class="finale pause-panel" aria-labelledby="pause-title">
+          <h2 class="serif finale-line" id="pause-title">面试已暂停</h2>
+          <p class="state-hint">已提交的回答已保存。点击继续后，从当前题目恢复。</p>
+          <button #continueButton type="button" class="btn" [disabled]="changingStatus()" (click)="togglePause('resume')">
+            {{ changingStatus() ? '正在恢复…' : '继续面试' }}
+          </button>
+        </section>
+      } @else if (session()?.status === 'evaluating') {
         <section class="finale">
-          <p class="serif finale-line">面试结束。现在根据你的回答生成评估报告。</p>
+          <p class="serif finale-line">{{ session()?.timedOut ? '面试已超时。可根据已提交的回答生成报告。' : '面试结束。现在根据你的回答生成评估报告。' }}</p>
           <button type="button" class="btn" [disabled]="evaluating()" (click)="generateReport()">
             {{ evaluating() ? '正在逐题评估…' : '生成评估报告' }}
           </button>
         </section>
       } @else if (session()?.status === 'cancelled') {
         <section class="finale">
-          <p class="serif finale-line">这场面试已经放弃。</p>
+          <p class="serif finale-line">{{ session()?.timedOut ? '面试已超时，暂无可评分的回答。' : '这场面试已经放弃。' }}</p>
           <a class="btn" routerLink="/app/new">重新开始一场</a>
         </section>
       } @else {
@@ -113,7 +125,7 @@
             [placeholder]="awaitingAnswer() ? '先给结论，再展开细节。按 Ctrl + Enter 提交' : '等面试官说完…'"
           ></textarea>
           <div class="composer-foot">
-            <span class="count" [class.over]="draft().length > maxAnswer">{{ draft().length }} / {{ maxAnswer }}</span>
+            <span class="count" [class.over]="answerLength() > maxAnswer">{{ answerLength() }} / {{ maxAnswer }}</span>
             <button class="btn" type="submit" [disabled]="!canSubmit()">提交回答</button>
           </div>
         </form>

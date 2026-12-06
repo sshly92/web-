@@ -1,0 +1,70 @@
+<header class="page-head">
+  <div><h1 class="page-title">材料库</h1><p class="page-lead">上传简历或项目说明，在创建面试时选作提问背景。</p></div>
+  <a class="btn btn-ghost" routerLink="/app/new">新建面试</a>
+</header>
+
+<form class="panel form-grid upload" aria-labelledby="upload-material-title" (submit)="$event.preventDefault(); upload()">
+  <h2 id="upload-material-title">上传材料</h2>
+  <label class="field">
+    <span class="field-label">材料类型</span>
+    <select #kind class="input" [disabled]="uploading()" (change)="type.set(kind.value === 'readme' ? 'readme' : 'resume')">
+      <option value="resume">简历</option><option value="readme">项目材料</option>
+    </select>
+  </label>
+  <label class="dropzone" [class.dragging]="dragging()" (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)" (drop)="drop($event)">
+    <input #picker class="visually-hidden" type="file" accept=".pdf,.md,.markdown,.txt" [disabled]="uploading()"
+           aria-describedby="file-types" (change)="choose(picker.files); picker.value = ''" />
+    <strong>选择文件，或拖到这里</strong>
+    <span id="file-types" class="field-hint">文字版 PDF、Markdown 或 TXT，最多 5 MiB。</span>
+  </label>
+  @if (file(); as selected) { <p class="chosen-file" role="status">{{ selected.name }}</p> }
+  <div><button class="btn" type="submit" [disabled]="!file() || uploading()">{{ uploading() ? '正在上传和提取文字…' : '上传材料' }}</button></div>
+</form>
+
+@if (error()) { <p class="banner feedback" role="alert">{{ error() }}</p> }
+@if (notice()) { <p class="notice feedback" role="status">{{ notice() }}</p> }
+
+<section class="section" aria-labelledby="materials-title">
+  <div class="section-head"><h2 id="materials-title">我的材料</h2></div>
+  @if (materials.error(); as failure) {
+    <p class="banner" role="alert">{{ message(failure) }} <button class="btn btn-quiet" type="button" (click)="materials.reload()">重试</button></p>
+  } @else if (!materials.hasValue()) {
+    <p class="meta loading-skeleton" role="status">正在加载材料…</p>
+  } @else if (materials.value(); as result) {
+    <ul class="rows">
+      @for (item of result.items; track item.id) {
+        <li class="material-row">
+          <div>
+            <h3>{{ item.fileName }}</h3>
+            <p class="meta">{{ labels[item.type] }} · {{ item.charCount }} 字 · {{ item.createdAt | date: 'yyyy-MM-dd' }}</p>
+            @if (item.skills.length) {
+              <ul class="skills" aria-label="提取的技能">
+                @for (skill of item.skills; track skill) { <li class="tag tag-probe">{{ skill }}</li> }
+              </ul>
+            }
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn btn-ghost btn-sm" [attr.aria-expanded]="materialId() === item.id"
+                    [attr.aria-label]="(materialId() === item.id ? '收起 ' : '查看 ') + item.fileName"
+                    (click)="materialId.set(materialId() === item.id ? '' : item.id)">{{ materialId() === item.id ? '收起' : '查看文字' }}</button>
+            <button type="button" class="btn btn-quiet btn-sm" [attr.aria-label]="'删除 ' + item.fileName" [disabled]="!!deleting()" (click)="remove(item)">删除</button>
+          </div>
+          @if (materialId() === item.id) {
+            <div class="preview">
+              @if (detail.error(); as failure) { <p class="banner" role="alert">{{ message(failure) }} <button type="button" class="btn btn-quiet" (click)="detail.reload()">重试</button></p> }
+              @else if (detail.hasValue()) { <p class="preview-text">{{ detail.value().extractedText }}</p> }
+              @else { <p class="meta loading-skeleton" role="status">正在加载文字…</p> }
+            </div>
+          }
+        </li>
+      } @empty { <li class="empty-note">上传第一份简历或项目材料后，就可以在新建面试时使用。</li> }
+    </ul>
+    @if (result.total > result.pageSize || result.page > 1) {
+      <nav class="form-actions pagination" aria-label="材料分页">
+        <button class="btn btn-quiet" type="button" [disabled]="result.page === 1 || materials.isLoading()" (click)="page.set(result.page - 1)">上一页</button>
+        <span class="meta">第 {{ result.page }} 页，共 {{ result.total }} 份</span>
+        <button class="btn btn-quiet" type="button" [disabled]="result.page * result.pageSize >= result.total || materials.isLoading()" (click)="page.set(result.page + 1)">下一页</button>
+      </nav>
+    }
+  }
+</section>

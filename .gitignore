@@ -4,3 +4,5 @@ dist/
 server/data/
 .env
 *.log
+web/playwright-report/
+web/test-results/

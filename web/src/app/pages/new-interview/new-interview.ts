@@ -1,7 +1,9 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { FormField, FormRoot, form, max, maxLength, min, required } from '@angular/forms/signals';
+import { Component, computed, inject, linkedSignal, resource, signal } from '@angular/core';
+import { FormField, FormRoot, disabled, form, max, maxLength, min, required } from '@angular/forms/signals';
 import { Router, RouterLink } from '@angular/router';
+import { BankService, MaterialService } from '../../core/api';
 import { ApiError } from '../../core/api-error';
+import { AuthService } from '../../core/auth.service';
 import { InterviewService } from '../../core/interview.service';
 import { DIFFICULTIES, SCENES, type CreateSessionRequest } from '../../core/models';
 
@@ -11,7 +13,7 @@ const POSITION_SUGGESTIONS: Record<string, string[]> = {
   defense: ['Web 课程项目', '毕业设计', '大创项目', '竞赛路演'],
 };
 
-type Model = Required<CreateSessionRequest>;
+type Model = Required<Omit<CreateSessionRequest, 'bankId' | 'assignmentId' | 'materialId'>>;
 
 @Component({
   selector: 'mm-new-interview',
@@ -21,20 +23,37 @@ type Model = Required<CreateSessionRequest>;
 })
 export class NewInterviewPage {
   private readonly api = inject(InterviewService);
+  private readonly banks = inject(BankService);
+  private readonly materials = inject(MaterialService);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 
   protected readonly scenes = SCENES;
   protected readonly difficulties = DIFFICULTIES;
   protected readonly showMaterial = signal(false);
+  protected readonly materialId = signal('');
+  protected readonly materialOptions = resource({ loader: async () => {
+    const first = await this.materials.list(1, 50);
+    const items = [...first.items];
+    const pages = Math.ceil(first.total / first.pageSize);
+    for (let page = 2; page <= pages; page++) items.push(...(await this.materials.list(page, first.pageSize)).items);
+    return items;
+  } });
   protected readonly serverError = signal<string | null>(null);
   protected readonly activeId = signal<string | null>(null);
 
   private readonly model = signal<Model>({
     scene: 'tech',
-    position: '',
+    position: this.auth.user()?.targetPosition ?? '',
     difficulty: 'junior',
     questionCount: 5,
     material: '',
+  });
+
+  protected readonly bankId = linkedSignal({ source: () => this.model().scene, computation: () => '' });
+  protected readonly bankOptions = resource({
+    params: () => this.model().scene,
+    loader: async ({ params }) => (await this.banks.list('available', params)).filter((bank) => bank.questionCount > 0),
   });
 
   protected readonly suggestions = computed(() => POSITION_SUGGESTIONS[this.model().scene]);
@@ -47,6 +66,7 @@ export class NewInterviewPage {
       required(p.position, { message: '请填写岗位或项目名称' });
       maxLength(p.position, 40, { message: '不超过 40 个字' });
       maxLength(p.material, 6000, { message: '背景材料不超过 6000 字' });
+      disabled(p.material, () => !!this.materialId());
       min(p.questionCount, 3);
       max(p.questionCount, 8);
     },
@@ -56,13 +76,16 @@ export class NewInterviewPage {
           this.serverError.set(null);
           this.activeId.set(null);
           const v = field().value();
+          const selectedBank = this.bankId();
+          const selectedMaterial = this.materialId();
           try {
             const s = await this.api.create({
               scene: v.scene,
               position: v.position.trim(),
               difficulty: v.difficulty,
               questionCount: Number(v.questionCount),
-              ...(v.material.trim() ? { material: v.material.trim() } : {}),
+              ...(selectedBank ? { bankId: selectedBank } : {}),
+              ...(selectedMaterial ? { materialId: selectedMaterial } : v.material.trim() ? { material: v.material.trim() } : {}),
             });
             await this.router.navigate(['/interview', s.id]);
           } catch (err) {

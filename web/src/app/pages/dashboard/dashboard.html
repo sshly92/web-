@@ -24,7 +24,7 @@
 
 <section class="figures" aria-label="练习统计">
   @if (stats.isLoading()) {
-    <p class="loading">正在统计…</p>
+    <p class="loading loading-skeleton" role="status">正在统计…</p>
   } @else if (stats.error()) {
     <p class="banner" role="alert">{{ errorMessage(stats.error()) }} <button class="btn btn-quiet" (click)="stats.reload()">重试</button></p>
   } @else if (stats.value(); as st) {
@@ -48,6 +48,20 @@
     </div>
   }
 </section>
+
+@if (stats.hasValue()) {
+  @if (stats.value().aiQuota; as quota) {
+    <aside class="ai-quota" aria-label="今日 AI 额度">
+      <strong>今日 AI 额度</strong>
+      @if (quota.limit === 0) {
+        <span>AI 练习暂时暂停</span>
+      } @else {
+        <span>剩余 {{ quota.remaining }} / {{ quota.limit }} 次，已用 {{ quota.used }} 次</span>
+        <span>{{ quota.resetsAt | date: 'M月d日 HH:mm' }} 重置</span>
+      }
+    </aside>
+  }
+}
 
 <section class="history" aria-labelledby="history-title">
   <h2 id="history-title">练习记录</h2>

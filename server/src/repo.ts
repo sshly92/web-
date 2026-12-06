@@ -1,138 +1,212 @@
-import type { Db } from './db.ts';
+import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { all, asIso, first, now, type Db, type QueryDb } from './db.ts';
+import { auditLogs, materials, platformSettings, reports, sessions, turns, users } from './db-schema.ts';
 import type { Report, Session, Turn } from './domain.ts';
+import { errors } from './errors.ts';
+import { timedOutStatus, type SessionTransition } from './interview/state.ts';
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 export const toUser = (r: Row) => ({
   id: r.id as string,
   email: r.email as string,
   nickname: r.nickname as string,
-  role: r.role as 'student' | 'coach' | 'admin',
-  createdAt: r.created_at as string,
+  role: r.role as typeof users.$inferSelect.role,
+  targetPosition: (r.target_position as string | null) ?? null,
+  createdAt: asIso(r.created_at),
 });
 
-export const toSession = (r: Row): Session => ({
-  id: r.id as string,
-  userId: r.user_id as string,
-  scene: r.scene as Session['scene'],
-  position: r.position as string,
-  difficulty: r.difficulty as Session['difficulty'],
-  questionCount: r.question_count as number,
-  material: (r.material as string | null) ?? null,
-  status: r.status as Session['status'],
-  currentQuestion: r.current_question as number,
-  followupsOnCurrent: r.followups_on_current as number,
-  createdAt: r.created_at as string,
-  endedAt: (r.ended_at as string | null) ?? null,
-});
-
-export const toTurn = (r: Row): Turn => ({
-  seq: r.seq as number,
-  role: r.role as Turn['role'],
-  kind: r.kind as Turn['kind'],
-  questionIndex: r.question_index as number,
-  content: r.content as string,
-  createdAt: r.created_at as string,
-});
+function toSession({ processingUntil: _lease, createdAt, endedAt, deadlineAt, pausedAt, ...session }: typeof sessions.$inferSelect): Session {
+  return {
+    ...session,
+    createdAt: asIso(createdAt),
+    endedAt: endedAt ? asIso(endedAt) : null,
+    deadlineAt: asIso(deadlineAt),
+    pausedAt: pausedAt ? asIso(pausedAt) : null,
+  };
+}
 
 export const toReport = (r: Row): Report => ({
   sessionId: r.session_id as string,
   totalScore: r.total_score as number,
   summary: r.summary as string,
-  dimensions: JSON.parse(r.dimensions as string),
-  items: JSON.parse(r.items as string),
-  suggestions: JSON.parse(r.suggestions as string),
-  createdAt: r.created_at as string,
+  dimensions: r.dimensions as Report['dimensions'],
+  items: r.items as Report['items'],
+  suggestions: r.suggestions as Report['suggestions'],
+  createdAt: asIso(r.created_at),
+  coachComment: (r.coach_comment as string | null) ?? null,
+  coachCommentedAt: r.coach_commented_at ? asIso(r.coach_commented_at) : null,
 });
 
-export function createRepo(db: Db) {
+const materialColumns = sql`SELECT id, type, file_name, length(extracted_text) AS char_count, skills, created_at`;
+const toMaterialSummary = (row: Row) => ({
+  id: row.id as string,
+  type: row.type as typeof materials.$inferSelect.type,
+  fileName: row.file_name as string,
+  charCount: row.char_count as number,
+  skills: row.skills as string[],
+  createdAt: asIso(row.created_at),
+});
+
+const nextVersion = sql`${sessions.version} + 1`;
+const leaseAvailable = or(isNull(sessions.processingUntil), lte(sessions.processingUntil, sql`now()`));
+const beforeDeadline = or(ne(sessions.status, 'in_progress'), gt(sessions.deadlineAt, sql`now()`));
+const matchingVersion = (id: string, version: number) => and(eq(sessions.id, id), eq(sessions.version, version));
+const ownsLease = (id: string, version: number) => and(matchingVersion(id, version), gt(sessions.processingUntil, sql`now()`));
+const sessionBusy = () => errors.conflict('SESSION_BUSY', '面试状态已变化或正在处理，请稍后重试');
+
+export function createRepo(db: Db, defaultAiDailyQuota: number) {
+  const effectiveQuota = sql`COALESCE((SELECT ai_daily_quota FROM platform_settings WHERE id = 1), ${defaultAiDailyQuota}::integer)`;
+  const aiDailyQuota = async (source: QueryDb = db) =>
+    (await first<{ quota: number }>(source, sql`SELECT ${effectiveQuota} AS quota`))!.quota;
+
   return {
-    findUserByEmail: (email: string) => db.prepare('SELECT * FROM users WHERE email = ?').get(email) as Row | undefined,
-    findUserById: (id: string) => db.prepare('SELECT * FROM users WHERE id = ?').get(id) as Row | undefined,
-    insertUser: (u: { id: string; email: string; nickname: string; passwordHash: string; createdAt: string }) =>
-      db
-        .prepare('INSERT INTO users (id, email, nickname, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(u.id, u.email, u.nickname, u.passwordHash, u.createdAt),
+    findUserByEmail: (email: string) => first(db, sql`SELECT * FROM users WHERE email = ${email}`),
+    findUserById: (id: string) => first(db, sql`SELECT * FROM users WHERE id = ${id}`),
+    insertUser: (user: typeof users.$inferInsert) => db.insert(users).values(user),
+    updateProfile: (id: string, profile: { nickname?: string; targetPosition?: string | null }) =>
+      Object.values(profile).some((value) => value !== undefined) ? db.update(users).set(profile).where(eq(users.id, id)) : undefined,
+    updatePassword: (id: string, passwordHash: string) => db.update(users).set({ passwordHash }).where(eq(users.id, id)),
+    updateRole: (actorId: string, id: string, role: typeof users.$inferSelect.role) => db.transaction(async (tx) => {
+      const target = await first(tx, sql`SELECT * FROM users WHERE id = ${id} FOR UPDATE`);
+      if (!target) throw errors.notFound('用户');
+      if (actorId === id) throw errors.conflict('CANNOT_CHANGE_SELF', '不能修改自己的角色');
+      await tx.update(users).set({ role }).where(eq(users.id, id));
+      await tx.insert(auditLogs).values({
+        actorId, action: 'user.role', targetType: 'user', targetId: id, detail: `${target.role} -> ${role}`, createdAt: now(),
+      });
+      return toUser({ ...target, role });
+    }),
 
-    getSession: (id: string) => {
-      const r = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Row | undefined;
-      return r && toSession(r);
+    insertMaterial: (material: typeof materials.$inferInsert) => db.insert(materials).values(material),
+    listMaterials: async (userId: string, page: number, pageSize: number) => {
+      const [rows, total] = await Promise.all([
+        all(db, sql`${materialColumns} FROM materials WHERE user_id = ${userId}
+          ORDER BY created_at DESC, id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`),
+        first<{ total: number }>(db, sql`SELECT COUNT(*)::int AS total FROM materials WHERE user_id = ${userId}`),
+      ]);
+      return { items: rows.map(toMaterialSummary), total: total!.total, page, pageSize };
     },
-    insertSession: (s: Session) =>
-      db
-        .prepare(
-          `INSERT INTO sessions (id, user_id, scene, position, difficulty, question_count, material, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(s.id, s.userId, s.scene, s.position, s.difficulty, s.questionCount, s.material, s.status, s.createdAt),
-    updateSessionProgress: (id: string, p: { currentQuestion: number; followupsOnCurrent: number }) =>
-      db
-        .prepare('UPDATE sessions SET current_question = ?, followups_on_current = ? WHERE id = ?')
-        .run(p.currentQuestion, p.followupsOnCurrent, id),
-    setSessionStatus: (id: string, status: Session['status'], endedAt: string | null = null) =>
-      db.prepare('UPDATE sessions SET status = ?, ended_at = COALESCE(?, ended_at) WHERE id = ?').run(status, endedAt, id),
-    listSessions: (userId: string, status: string | undefined, limit: number, offset: number) => {
-      const where = status ? 'WHERE s.user_id = ? AND s.status = ?' : 'WHERE s.user_id = ?';
-      const args = status ? [userId, status] : [userId];
-      const rows = db
-        .prepare(
-          `SELECT s.*, r.total_score FROM sessions s LEFT JOIN reports r ON r.session_id = s.id
-           ${where} ORDER BY s.created_at DESC LIMIT ? OFFSET ?`,
-        )
-        .all(...args, limit, offset) as Row[];
-      const { total } = db.prepare(`SELECT COUNT(*) AS total FROM sessions s ${where}`).get(...args) as { total: number };
-      return { rows, total };
+    findMaterial: async (userId: string, id: string) => {
+      const row = await first(db, sql`${materialColumns}, extracted_text FROM materials WHERE user_id = ${userId} AND id = ${id}`);
+      return row && { ...toMaterialSummary(row), extractedText: row.extracted_text as string };
+    },
+    deleteMaterial: async (userId: string, id: string) =>
+      (await db.delete(materials).where(and(eq(materials.userId, userId), eq(materials.id, id))).returning({ id: materials.id })).length > 0,
+
+    getSession: async (id: string) => {
+      const [session] = await db.select().from(sessions).where(eq(sessions.id, id));
+      return session && toSession(session);
+    },
+    insertSession: (session: Session) => db.insert(sessions).values(session),
+
+    expireSessions: async (userId: string, id?: string) => {
+      const expired = await db.update(sessions).set({
+        status: sql`CASE WHEN EXISTS (SELECT 1 FROM turns WHERE session_id = ${sessions.id} AND kind = 'answer')
+          THEN ${timedOutStatus(true)}::session_status ELSE ${timedOutStatus(false)}::session_status END`,
+        endedAt: sql`${sessions.deadlineAt}`,
+        timedOut: true,
+        version: nextVersion,
+        processingUntil: null,
+      }).where(and(eq(sessions.userId, userId), id ? eq(sessions.id, id) : undefined,
+        eq(sessions.status, 'in_progress'), lte(sessions.deadlineAt, sql`now()`), leaseAvailable)).returning();
+      return expired.map(toSession);
     },
 
-    listTurns: (sessionId: string) =>
-      (db.prepare('SELECT * FROM turns WHERE session_id = ? ORDER BY seq').all(sessionId) as Row[]).map(toTurn),
-    insertTurn: (sessionId: string, t: Turn) =>
-      db
-        .prepare(
-          'INSERT INTO turns (session_id, seq, role, kind, question_index, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        )
-        .run(sessionId, t.seq, t.role, t.kind, t.questionIndex, t.content, t.createdAt),
-
-    getReport: (sessionId: string) => {
-      const r = db.prepare('SELECT * FROM reports WHERE session_id = ?').get(sessionId) as Row | undefined;
-      return r && toReport(r);
+    /** Claim AI work across API instances without holding a connection open during inference. */
+    claimSession: async (id: string, version: number) => {
+      const [claim] = await db.update(sessions)
+        .set({ version: nextVersion, processingUntil: sql`now() + interval '5 minutes'` })
+        .where(and(matchingVersion(id, version), leaseAvailable, beforeDeadline))
+        .returning({ version: sessions.version });
+      if (!claim) throw sessionBusy();
+      return claim.version;
     },
-    insertReport: (r: Report) =>
-      db
-        .prepare(
-          `INSERT INTO reports (session_id, total_score, summary, dimensions, items, suggestions, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          r.sessionId,
-          r.totalScore,
-          r.summary,
-          JSON.stringify(r.dimensions),
-          JSON.stringify(r.items),
-          JSON.stringify(r.suggestions),
-          r.createdAt,
-        ),
-    completedReports: (userId: string) =>
-      (
-        db
-          .prepare(
-            `SELECT r.*, s.position, s.scene FROM reports r JOIN sessions s ON s.id = r.session_id
-             WHERE s.user_id = ? ORDER BY r.created_at`,
-          )
-          .all(userId) as Row[]
-      ).map((r) => ({ ...toReport(r), position: r.position as string, scene: r.scene as string })),
-
-    transaction<T>(fn: () => T): T {
-      db.exec('BEGIN');
-      try {
-        const result = fn();
-        db.exec('COMMIT');
-        return result;
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
-      }
+    releaseSession: (id: string, version: number) => db.update(sessions)
+      .set({ version: nextVersion, processingUntil: null })
+      .where(matchingVersion(id, version)),
+    setSessionStatus: async (id: string, version: number, change: SessionTransition) => {
+      const [updated] = await db.update(sessions)
+        .set({ ...change, version: nextVersion, processingUntil: null })
+        .where(and(matchingVersion(id, version), leaseAvailable, beforeDeadline))
+        .returning();
+      if (!updated) throw sessionBusy();
+      return toSession(updated);
     },
+    saveAnswer: (id: string, version: number, turn: Turn) => db.transaction(async (tx) => {
+      const [locked] = await tx.select({ id: sessions.id }).from(sessions).where(ownsLease(id, version)).for('update');
+      if (!locked) throw sessionBusy();
+      await tx.insert(turns).values({ sessionId: id, ...turn });
+    }),
+    completeTurn: (id: string, version: number, turn: Turn, progress: { currentQuestion: number; followupsOnCurrent: number }) =>
+      db.transaction(async (tx) => {
+        const closing = turn.kind === 'closing' ? { status: 'evaluating' as const, endedAt: turn.createdAt } : {};
+        const [updated] = await tx.update(sessions).set({ ...progress, ...closing, version: nextVersion, processingUntil: null })
+          .where(ownsLease(id, version)).returning();
+        if (!updated) throw sessionBusy();
+        await tx.insert(turns).values({ sessionId: id, ...turn });
+        return toSession(updated);
+      }),
+    listSessions: async (userId: string, status: string | undefined, limit: number, offset: number) => {
+      const where = sql`s.user_id = ${userId} ${status ? sql`AND s.status = ${status}` : sql``}`;
+      const [rows, total] = await Promise.all([
+        all(db, sql`SELECT s.*, r.total_score, a.title AS assignment_title FROM interview_sessions s
+          LEFT JOIN reports r ON r.session_id = s.id LEFT JOIN assignments a ON a.id = s.assignment_id
+          WHERE ${where} ORDER BY s.created_at DESC, s.id DESC LIMIT ${limit} OFFSET ${offset}`),
+        first<{ total: number }>(db, sql`SELECT COUNT(*)::int AS total FROM interview_sessions s WHERE ${where}`),
+      ]);
+      return { rows, total: total!.total };
+    },
+    coachOfSession: async (sessionId: string) =>
+      (await first<{ coach_id: string }>(db, sql`SELECT c.coach_id FROM interview_sessions s JOIN assignments a ON a.id = s.assignment_id
+        JOIN camps c ON c.id = a.camp_id WHERE s.id = ${sessionId}`))?.coach_id ?? null,
+
+    listTurns: async (sessionId: string): Promise<Turn[]> => (await db.select().from(turns).where(eq(turns.sessionId, sessionId))
+      .orderBy(turns.seq)).map(({ seq, role, kind, questionIndex, content, createdAt }) =>
+        ({ seq, role, kind, questionIndex, content, createdAt: asIso(createdAt) })),
+
+    getReport: async (id: string) => {
+      const row = await first(db, sql`SELECT * FROM reports WHERE session_id = ${id}`);
+      return row && toReport(row);
+    },
+    completeReport: (id: string, version: number, report: Report) => db.transaction(async (tx) => {
+      const [updated] = await tx.update(sessions).set({
+        status: 'completed', endedAt: sql`COALESCE(${sessions.endedAt}, ${report.createdAt}::timestamptz)`,
+        version: nextVersion, processingUntil: null,
+      })
+        .where(ownsLease(id, version)).returning({ id: sessions.id });
+      if (!updated) throw sessionBusy();
+      await tx.insert(reports).values(report);
+    }),
+    setCoachComment: (id: string, coachComment: string | null, coachCommentedAt: string) =>
+      db.update(reports).set({ coachComment, coachCommentedAt }).where(eq(reports.sessionId, id)),
+    completedReports: async (userId: string) => (await all(db, sql`SELECT r.*, s.position, s.scene
+      FROM reports r JOIN interview_sessions s ON s.id = r.session_id WHERE s.user_id = ${userId}
+      ORDER BY r.created_at, r.session_id`)).map((row) => ({ ...toReport(row), position: row.position as string, scene: row.scene as string })),
+
+    aiDailyQuota,
+    updateAiDailyQuota: (actorId: string, quota: number) => db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('mockmate:ai-quota', 0))`);
+      const previous = await aiDailyQuota(tx);
+      if (previous === quota) return;
+      await tx.insert(platformSettings).values({ id: 1, aiDailyQuota: quota })
+        .onConflictDoUpdate({ target: platformSettings.id, set: { aiDailyQuota: quota } });
+      await tx.insert(auditLogs).values({
+        actorId, action: 'ai.quota.update', targetType: 'platform', targetId: 'ai_daily_quota',
+        detail: `${previous} → ${quota}`, createdAt: now(),
+      });
+    }),
+    consumeAiCall: async (userId: string, day: string) => {
+      const result = await db.execute(sql`WITH daily_quota AS (SELECT ${effectiveQuota} AS quota)
+        INSERT INTO ai_usage (user_id, day, calls)
+        SELECT ${userId}::text, ${day}::date, 1 FROM daily_quota WHERE quota > 0
+        ON CONFLICT (user_id, day) DO UPDATE SET calls = ai_usage.calls + 1
+        WHERE ai_usage.calls < (SELECT quota FROM daily_quota)`);
+      return result.rowCount === 1;
+    },
+    aiCallsOn: async (userId: string, day: string) =>
+      (await first<{ calls: number }>(db, sql`SELECT calls FROM ai_usage WHERE user_id = ${userId} AND day = ${day}`))?.calls ?? 0,
+
   };
 }
 

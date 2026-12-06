@@ -1,0 +1,21 @@
+.invite,
+.detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.invite-code {
+  display: block;
+  font-size: var(--t-lg);
+  letter-spacing: 0.15em;
+}
+
+.action-feedback { margin-top: var(--space-4); }
+.assignment-editor { margin-bottom: var(--space-5); max-width: var(--measure); }
+.detail-row h3 { margin-bottom: var(--space-1); font-size: var(--t-md); }
+.detail-row .meta { margin-top: var(--space-1); }
+.my-rank { background: var(--probe-soft); }

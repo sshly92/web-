@@ -1,19 +1,24 @@
-<a class="back" routerLink="/app">练习台</a>
+@if (camp(); as campId) {
+  <a class="back" [routerLink]="['/app/camps', campId]">返回训练营</a>
+} @else {
+  <a class="back" routerLink="/app">练习台</a>
+}
 
 @if (data.isLoading()) {
-  <p class="state" aria-busy="true">正在打开报告…</p>
+  <p class="state loading-skeleton" aria-busy="true" role="status">正在打开报告…</p>
 } @else if (data.error()) {
   <div class="state">
     <p class="banner" role="alert">{{ errorMessage(data.error()) }}</p>
     <div class="state-actions">
       <button type="button" class="btn btn-ghost" (click)="data.reload()">重试</button>
-      <a class="btn btn-quiet" [routerLink]="['/interview', id()]">回到面试间</a>
+      @if (!camp()) { <a class="btn btn-quiet" [routerLink]="['/interview', id()]">回到面试间</a> }
     </div>
   </div>
 } @else if (data.value(); as d) {
   <header class="head">
     <h1 class="serif">{{ d.session.position }}</h1>
     <p class="meta">
+      @if (d.session.access !== 'owner' && d.session.ownerNickname) { {{ d.session.ownerNickname }}， }
       {{ sceneLabel(d.session.scene) }}，{{ difficultyLabel(d.session.difficulty) }}，<time [attr.datetime]="d.report.createdAt">{{ d.report.createdAt | date: 'yyyy年M月d日 HH:mm' }}</time>
     </p>
   </header>
@@ -28,6 +33,30 @@
       <mm-radar [data]="d.report.dimensions" />
     </div>
   </section>
+
+  @if (d.report.coachComment || d.session.access !== 'owner') {
+    <section class="section panel form-grid" aria-labelledby="coach-title">
+      <h2 id="coach-title" class="section-title">教练点评</h2>
+      @if (d.session.access === 'owner') {
+        <p class="coach-comment">{{ d.report.coachComment }}</p>
+      } @else {
+        <form class="form-grid" [formRoot]="coachForm" novalidate>
+          <label class="field">
+            <span class="field-label">给学员的反馈</span>
+            <textarea class="input" rows="4" [formField]="coachForm.comment"></textarea>
+            @for (error of coachForm.comment().errors(); track error.kind) { <span class="field-error">{{ error.message }}</span> }
+          </label>
+          @if (commentFeedback(); as result) {
+            <p [class.banner]="result.error" [class.notice]="!result.error" [attr.role]="result.error ? 'alert' : 'status'">{{ result.message }}</p>
+          }
+          <div class="form-actions">
+            <button class="btn" type="submit" [disabled]="coachForm().submitting()">保存点评</button>
+          </div>
+        </form>
+      }
+      @if (d.report.coachCommentedAt) { <p class="meta">更新于 {{ d.report.coachCommentedAt | date: 'M月d日 HH:mm' }}</p> }
+    </section>
+  }
 
   <section class="dims" aria-labelledby="dims-title">
     <h2 id="dims-title" class="section-title">五个维度</h2>
@@ -73,6 +102,6 @@
         <li>{{ s }}</li>
       }
     </ul>
-    <a class="btn" routerLink="/app/new">再练一场</a>
+    @if (d.session.access === 'owner') { <a class="btn" routerLink="/app/new">再练一场</a> }
   </section>
 }

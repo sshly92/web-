@@ -1,0 +1,10 @@
+services:
+  nginx:
+    ports:
+      - '443:443'
+    environment:
+      SERVER_NAME: ${SERVER_NAME:?set SERVER_NAME in .env}
+      NGINX_ENVSUBST_FILTER: '^SERVER_NAME$'
+    volumes:
+      - ./deploy/nginx/https.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro

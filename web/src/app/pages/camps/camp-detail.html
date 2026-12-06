@@ -1,0 +1,183 @@
+<a class="crumb" routerLink="/app/camps">训练营</a>
+
+@if (camp.error()) {
+  <p class="banner" role="alert">{{ message(camp.error()) }} <button class="btn btn-quiet" (click)="camp.reload()">重试</button></p>
+} @else if (!camp.hasValue()) {
+  <p class="meta loading-skeleton" role="status">正在打开训练营…</p>
+} @else if (camp.value(); as detail) {
+  <header class="page-head">
+    <div>
+      <h1 class="page-title">{{ detail.name }}</h1>
+      <p class="page-lead">教练 {{ detail.coachNickname }}，{{ detail.memberCount }} 名学员</p>
+      @if (detail.description) { <p class="page-lead">{{ detail.description }}</p> }
+    </div>
+    @if (!isCoach()) {
+      <button class="btn btn-quiet btn-sm" [disabled]="mutating()" (click)="leave(auth.user()?.id)">退出训练营</button>
+    }
+  </header>
+
+  @if (detail.inviteCode; as code) {
+    <div class="panel invite">
+      <div><span class="field-label">学员邀请码</span><strong class="invite-code">{{ code }}</strong></div>
+      <div class="form-actions">
+        <button class="btn btn-ghost btn-sm" (click)="copyCode(code)">{{ copied() ? '已复制' : '复制邀请码' }}</button>
+        <button class="btn btn-quiet btn-sm" [disabled]="mutating()" (click)="resetCode()">重置邀请码</button>
+      </div>
+    </div>
+  }
+
+  @if (actionError() && !showAssignmentForm()) {
+    <div class="banner action-feedback" role="alert">
+      {{ actionError() }}
+      @if (activeSessionId(); as id) { <a class="btn btn-quiet" [routerLink]="['/interview', id]">继续未完成面试</a> }
+    </div>
+  }
+
+  <section class="section" aria-labelledby="assignments-title">
+    <div class="section-head">
+      <h2 id="assignments-title">训练任务</h2>
+      @if (isCoach() && !showAssignmentForm()) {
+        <button class="btn btn-sm" (click)="actionError.set(null); showAssignmentForm.set(true)">布置任务</button>
+      }
+    </div>
+
+    @if (showAssignmentForm()) {
+      <form class="panel form-grid assignment-editor" [formRoot]="assignmentForm" novalidate>
+        <div class="form-grid two">
+          <label class="field">
+            <span class="field-label">任务标题</span><input class="input" [formField]="assignmentForm.title" />
+            @if (assignmentForm.title().touched()) {
+              @for (e of assignmentForm.title().errors(); track e.kind) { <span class="field-error">{{ e.message }}</span> }
+            }
+          </label>
+          <label class="field">
+            <span class="field-label">目标岗位或项目</span><input class="input" [formField]="assignmentForm.position" />
+            @if (assignmentForm.position().touched()) {
+              @for (e of assignmentForm.position().errors(); track e.kind) { <span class="field-error">{{ e.message }}</span> }
+            }
+          </label>
+          <label class="field">
+            <span class="field-label">场景</span>
+            <select class="input" [formField]="assignmentForm.scene" (change)="assignmentForm.bankId().value.set('')">
+              @for (scene of scenes; track scene.value) { <option [value]="scene.value">{{ scene.label }}</option> }
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">难度</span>
+            <select class="input" [formField]="assignmentForm.difficulty">
+              @for (level of difficulties; track level.value) { <option [value]="level.value">{{ level.label }}</option> }
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">主问题数量</span><input type="number" class="input" [formField]="assignmentForm.questionCount" />
+            @if (assignmentForm.questionCount().touched() && assignmentForm.questionCount().invalid()) {
+              <span class="field-error">请填写 3 至 8 道题</span>
+            }
+          </label>
+          <label class="field"><span class="field-label">截止时间（可选）</span><input type="datetime-local" class="input" [formField]="assignmentForm.dueAt" /></label>
+        </div>
+        <label class="field">
+          <span class="field-label">题库（可选）</span>
+          <select class="input" [formField]="assignmentForm.bankId">
+            <option value="">由 AI 出题</option>
+            @if (bankOptions.hasValue()) {
+              @for (bank of bankOptions.value(); track bank.id) { <option [value]="bank.id">{{ bank.name }}（{{ bank.questionCount }} 道题）</option> }
+            }
+          </select>
+        </label>
+        @if (bankOptions.error()) { <p class="banner" role="alert">无法加载题库 <button class="btn btn-quiet" type="button" (click)="bankOptions.reload()">重试</button></p> }
+        @if (actionError()) { <p class="banner" role="alert">{{ actionError() }}</p> }
+        <div class="form-actions">
+          <button class="btn" type="submit" [disabled]="assignmentForm().submitting()">发布任务</button>
+          <button class="btn btn-quiet" type="button" [disabled]="assignmentForm().submitting()" (click)="showAssignmentForm.set(false); actionError.set(null)">取消</button>
+        </div>
+      </form>
+    }
+
+    <ul class="rows">
+      @for (task of detail.assignments; track task.id) {
+        <li class="detail-row">
+          <div>
+            <h3 class="serif">{{ task.title }}</h3>
+            <p>{{ task.position }}</p>
+            <p class="meta">{{ sceneLabel(task.scene) }}，{{ difficultyLabel(task.difficulty) }}，{{ task.questionCount }} 道主问题 @if (task.bankName) {，题库 {{ task.bankName }}}</p>
+            @if (task.dueAt) { <p class="meta">截止 {{ task.dueAt | date: 'M月d日 HH:mm' }} @if (isOverdue(task)) { <span class="tag tag-live">已截止</span> }</p> }
+            @if (isCoach()) {
+              <p class="meta">{{ task.finishedMembers }} 人已完成</p>
+            } @else if (task.myCompleted) {
+              <p class="meta">已完成 {{ task.myCompleted }} 次，最高 {{ task.myBest }} 分</p>
+            }
+          </div>
+          @if (isCoach()) {
+            <button class="btn btn-quiet btn-sm" [disabled]="mutating() || showAssignmentForm()" (click)="removeAssignment(task)">删除任务</button>
+          } @else {
+            <button class="btn btn-sm" [disabled]="starting() !== null" (click)="start(task)">
+              {{ starting() === task.id ? '正在准备…' : task.myCompleted ? '再次练习' : '开始练习' }}
+            </button>
+          }
+        </li>
+      } @empty { <li class="empty-note">{{ isCoach() ? '发布任务后，学员可以在这里开始练习。' : '教练还没有发布训练任务。' }}</li> }
+    </ul>
+  </section>
+
+  @if (isCoach()) {
+    <section class="section" aria-labelledby="camp-members">
+      <div class="section-head"><h2 id="camp-members">学员</h2></div>
+      @if (members.error()) {
+        <p class="banner" role="alert">{{ message(members.error()) }} <button class="btn btn-quiet" (click)="members.reload()">重试</button></p>
+      } @else if (!members.hasValue()) { <p class="meta loading-skeleton" role="status">正在加载学员…</p> }
+      @else {
+        <ul class="rows">
+          @for (member of members.value(); track member.userId) {
+            <li class="detail-row">
+              <div><strong>{{ member.nickname }}</strong><p class="meta">{{ member.email }}，完成 {{ member.completed }} 场 @if (member.bestScore !== null) {，最高 {{ member.bestScore }} 分}</p></div>
+              <button class="btn btn-quiet btn-sm" [disabled]="mutating()" (click)="removeMember(member.userId, member.nickname)">移出</button>
+            </li>
+          } @empty { <li class="empty-note">把邀请码发给学员，邀请他们加入。</li> }
+        </ul>
+      }
+    </section>
+
+    <section class="section" aria-labelledby="camp-sessions">
+      <div class="section-head"><h2 id="camp-sessions">学员练习</h2></div>
+      @if (sessions.error()) {
+        <p class="banner" role="alert">{{ message(sessions.error()) }} <button class="btn btn-quiet" (click)="sessions.reload()">重试</button></p>
+      } @else if (!sessions.hasValue()) { <p class="meta loading-skeleton" role="status">正在加载练习记录…</p> }
+      @else {
+        <ul class="rows">
+          @for (session of sessions.value(); track session.sessionId) {
+            <li class="detail-row">
+              <div><strong>{{ session.nickname }}</strong><p class="meta">{{ session.assignmentTitle }}，{{ statusLabel[session.status] }} @if (session.totalScore !== null) {，{{ session.totalScore }} 分}</p></div>
+              @if (session.totalScore !== null) {
+                <a class="btn btn-ghost btn-sm" [routerLink]="['/app/report', session.sessionId]" [queryParams]="{ camp: detail.id }">{{ session.commented ? '查看点评' : '打开报告' }}</a>
+              }
+            </li>
+          } @empty { <li class="empty-note">还没有学员开始训练。</li> }
+        </ul>
+      }
+    </section>
+  }
+
+  <section class="section" aria-labelledby="leaderboard">
+    <div class="section-head"><h2 id="leaderboard">训练营排行</h2></div>
+    @if (leaderboard.error()) {
+      <p class="banner" role="alert">{{ message(leaderboard.error()) }} <button class="btn btn-quiet" (click)="leaderboard.reload()">重试</button></p>
+    } @else if (!leaderboard.hasValue()) { <p class="meta loading-skeleton" role="status">正在加载排行榜…</p> }
+    @else if (leaderboard.value().length) {
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">排名</th><th scope="col">学员</th><th scope="col">完成场次</th><th scope="col">最高分</th></tr></thead>
+          <tbody>
+            @for (entry of leaderboard.value(); track entry.rank) {
+              <tr [class.my-rank]="entry.isMe"><td>{{ entry.rank }}</td><td>{{ entry.nickname }} @if (entry.isMe) {（我）}</td><td>{{ entry.completed }}</td><td>{{ entry.bestScore }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else { <p class="empty-note">第一份面试报告生成后，学员将出现在排行榜上。</p> }
+  </section>
+
+  @if (isCoach()) {
+    <div class="section"><button class="btn btn-quiet btn-sm" [disabled]="mutating()" (click)="deleteCamp()">删除训练营</button></div>
+  }
+}

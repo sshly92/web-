@@ -269,3 +269,7 @@ h1 {
     padding: var(--space-4);
   }
 }
+.coach-comment {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

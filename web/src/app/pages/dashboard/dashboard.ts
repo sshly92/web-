@@ -24,11 +24,12 @@ export class DashboardPage {
   protected readonly history = resource({ params: () => this.page(), loader: ({ params }) => this.api.list({ page: params, pageSize: PAGE_SIZE }) });
   protected readonly active = resource({ loader: () => this.api.list({ status: 'in_progress', pageSize: 1 }) });
 
-  protected readonly activeSession = computed(() => this.active.value()?.items[0] ?? null);
-  protected readonly totalPages = computed(() => Math.max(1, Math.ceil((this.history.value()?.total ?? 0) / PAGE_SIZE)));
-  protected readonly trend = computed(() => this.stats.value()?.trend.map((t) => t.score) ?? []);
+  protected readonly activeSession = computed(() => this.active.hasValue() ? this.active.value().items[0] ?? null : null);
+  protected readonly totalPages = computed(() => Math.max(1, Math.ceil((this.history.hasValue() ? this.history.value().total : 0) / PAGE_SIZE)));
+  protected readonly trend = computed(() => this.stats.hasValue() ? this.stats.value().trend.map((t) => t.score) : []);
   protected readonly weakest = computed(() => {
-    const dims = (this.stats.value()?.dimensions ?? []).filter((d) => d.average !== null);
+    if (!this.stats.hasValue()) return null;
+    const dims = this.stats.value().dimensions.filter((d) => d.average !== null);
     return dims.length ? dims.reduce((a, b) => ((a.average ?? 0) <= (b.average ?? 0) ? a : b)) : null;
   });
 
@@ -52,6 +53,7 @@ export class DashboardPage {
   }
 
   protected actionLabel(s: SessionListItem) {
-    return s.status === 'completed' ? '查看报告' : s.status === 'evaluating' ? '生成报告' : s.status === 'in_progress' ? '继续面试' : '';
+    return s.status === 'completed' ? '查看报告' : s.status === 'evaluating' ? '生成报告'
+      : s.status === 'in_progress' || s.status === 'paused' ? '继续面试' : '';
   }
 }

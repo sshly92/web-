@@ -1,0 +1,76 @@
+name: MockMate CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mockmate_test
+          POSTGRES_PASSWORD: ci-test-password
+          POSTGRES_DB: mockmate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U mockmate_test -d mockmate_test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgresql://mockmate_test:ci-test-password@127.0.0.1:5432/mockmate_test
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - run: npm run typecheck && npm test
+        working-directory: server
+      - run: npm ci
+        working-directory: web
+      - run: npm run build && npm test -- --watch=false
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run test:e2e
+        working-directory: web
+
+  containers:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: 123456789abcdef
+      JWT_SECRET: ci-only-not-a-production-secret
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: docker compose config --quiet
+      - run: docker compose up --build --wait --wait-timeout 120
+      - run: curl --fail --silent http://127.0.0.1:8080/api/health
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run test:e2e
+        working-directory: web
+        env:
+          MOCKMATE_E2E_ORIGIN: http://127.0.0.1:8080
+          MOCKMATE_E2E_EXPECT_SECURE_COOKIE: '1'
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

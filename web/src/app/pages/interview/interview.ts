@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -22,11 +23,11 @@ interface Streaming {
   text: string;
 }
 
-const MAX_ANSWER = 3000;
+const MAX_ANSWER = 4000;
 
 @Component({
   selector: 'mm-interview',
-  imports: [RouterLink, Wordmark],
+  imports: [RouterLink, Wordmark, DatePipe],
   templateUrl: './interview.html',
   styleUrl: './interview.css',
 })
@@ -40,8 +41,10 @@ export class InterviewPage implements OnInit {
   protected readonly session = signal<Session | null>(null);
   protected readonly turns = signal<Turn[]>([]);
   protected readonly streaming = signal<Streaming | null>(null);
+  protected readonly advancing = signal(false);
+  protected readonly changingStatus = signal(false);
   protected readonly loadError = signal<string | null>(null);
-  protected readonly actionError = signal<string | null>(null);
+  protected readonly actionError = signal<{ message: string; resetsAt: number | null } | null>(null);
   protected readonly draft = signal('');
   protected readonly evaluating = signal(false);
   protected readonly now = signal(Date.now());
@@ -53,12 +56,16 @@ export class InterviewPage implements OnInit {
   private abort = new AbortController();
   private readonly endAnchor = viewChild<ElementRef<HTMLElement>>('end');
   private readonly composer = viewChild<ElementRef<HTMLTextAreaElement>>('composer');
+  private readonly continueButton = viewChild<ElementRef<HTMLButtonElement>>('continueButton');
+  private checkingTimeout = false;
 
   protected readonly lastTurn = computed(() => this.turns().at(-1));
   protected readonly awaitingAnswer = computed(
-    () => this.session()?.status === 'in_progress' && !this.streaming() && this.lastTurn()?.role === 'interviewer' && this.lastTurn()?.kind !== 'closing',
+    () => this.session()?.status === 'in_progress' && !this.advancing() && !this.changingStatus()
+      && this.remainingSeconds() > 0 && this.lastTurn()?.role === 'interviewer' && this.lastTurn()?.kind !== 'closing',
   );
-  protected readonly canSubmit = computed(() => this.awaitingAnswer() && this.draft().trim().length > 0 && this.draft().length <= MAX_ANSWER);
+  protected readonly answerLength = computed(() => [...this.draft()].length);
+  protected readonly canSubmit = computed(() => this.awaitingAnswer() && this.draft().trim().length > 0 && this.answerLength() <= MAX_ANSWER);
   protected readonly hasAnswered = computed(() => this.turns().some((t) => t.kind === 'answer'));
 
   /** 右侧进度：每道主问题的状态 */
@@ -69,16 +76,21 @@ export class InterviewPage implements OnInit {
     return Array.from({ length: s.questionCount }, (_, i) => {
       const n = i + 1;
       const followups = this.turns().filter((t) => t.kind === 'followup' && t.questionIndex === n).length;
-      const state = n < current || (n === current && s.status !== 'in_progress') ? 'done' : n === current ? 'current' : 'todo';
+      const open = s.status === 'in_progress' || s.status === 'paused';
+      const state = n < current || (n === current && !open) ? 'done' : n === current ? 'current' : 'todo';
       return { n, followups, state };
     });
   });
 
-  protected readonly elapsed = computed(() => {
+  private readonly remainingSeconds = computed(() => {
     const s = this.session();
-    if (!s) return '00:00';
-    const end = s.endedAt ? Date.parse(s.endedAt) : this.now();
-    const sec = Math.max(0, Math.floor((end - Date.parse(s.createdAt)) / 1000));
+    if (!s) return 0;
+    const point = s.pausedAt ? Date.parse(s.pausedAt) : this.now();
+    return Math.max(0, Math.ceil((Date.parse(s.deadlineAt) - point) / 1000));
+  });
+
+  protected readonly remaining = computed(() => {
+    const sec = this.remainingSeconds();
     const mm = Math.floor(sec / 60);
     return `${String(mm).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
   });
@@ -89,10 +101,11 @@ export class InterviewPage implements OnInit {
       this.streaming();
       this.endAnchor()?.nativeElement.scrollIntoView({ block: 'end', behavior: 'smooth' });
     });
+    afterRenderEffect(() => this.continueButton()?.nativeElement.focus());
   }
 
   ngOnInit() {
-    const timer = setInterval(() => this.now.set(Date.now()), 1000);
+    const timer = setInterval(() => this.tick(), 1000);
     this.destroyRef.onDestroy(() => {
       clearInterval(timer);
       this.abort.abort();
@@ -100,8 +113,8 @@ export class InterviewPage implements OnInit {
     void this.load();
   }
 
-  private async load() {
-    this.loadError.set(null);
+  protected async load(autoAdvance = true) {
+    if (autoAdvance) this.loadError.set(null);
     try {
       const detail = await this.api.get(this.id());
       if (detail.status === 'completed') {
@@ -112,13 +125,24 @@ export class InterviewPage implements OnInit {
       this.session.set(session);
       this.turns.set(turns);
       const last = turns.at(-1);
-      if (session.status === 'in_progress' && (!last || last.role === 'candidate')) await this.advance();
+      if (autoAdvance && session.status === 'in_progress' && (!last || last.role === 'candidate')) await this.advance();
     } catch (err) {
-      this.loadError.set(err instanceof ApiError ? err.message : '加载失败');
+      if (autoAdvance) this.loadError.set(err instanceof ApiError ? err.message : '加载失败');
+      else this.showActionError(err, '无法刷新面试状态，请重试');
     }
   }
 
+  private tick() {
+    this.now.set(Date.now());
+    if (this.session()?.status !== 'in_progress' || this.remainingSeconds() > 0
+      || this.checkingTimeout || this.advancing() || this.changingStatus()) return;
+    this.checkingTimeout = true;
+    void this.load(false).finally(() => { this.checkingTimeout = false; });
+  }
+
   private async advance(answer?: string) {
+    if (this.advancing()) return;
+    this.advancing.set(true);
     this.actionError.set(null);
     try {
       await this.api.advance(
@@ -142,9 +166,11 @@ export class InterviewPage implements OnInit {
       );
     } catch (err) {
       if (this.abort.signal.aborted) return;
-      this.actionError.set(err instanceof ApiError ? err.message : '面试官没有回应，请重试');
+      this.showActionError(err, '面试官没有回应，请重试');
+      if (err instanceof ApiError && ['SESSION_TIMED_OUT', 'SESSION_PAUSED', 'SESSION_NOT_ACTIVE'].includes(err.code)) await this.load(false);
     } finally {
       this.streaming.set(null);
+      this.advancing.set(false);
       if (this.awaitingAnswer()) setTimeout(() => this.composer()?.nativeElement.focus());
     }
   }
@@ -167,13 +193,35 @@ export class InterviewPage implements OnInit {
     }
   }
 
+  protected async togglePause(action: 'pause' | 'resume') {
+    if (this.changingStatus() || this.advancing()) return;
+    this.changingStatus.set(true);
+    this.actionError.set(null);
+    try {
+      const updated = await this.api[action](this.id());
+      this.session.set(updated);
+      this.now.set(Date.now());
+    } catch (error) {
+      this.showActionError(error);
+      if (error instanceof ApiError && ['SESSION_TIMED_OUT', 'SESSION_NOT_PAUSED', 'SESSION_NOT_ACTIVE'].includes(error.code)) await this.load(false);
+      return;
+    } finally {
+      this.changingStatus.set(false);
+    }
+    if (action === 'resume') {
+      const last = this.lastTurn();
+      if (!last || last.role === 'candidate') await this.advance();
+      else setTimeout(() => this.composer()?.nativeElement.focus());
+    }
+  }
+
   protected async finishEarly() {
     if (!confirm('现在结束面试并根据已回答的问题生成报告？')) return;
     try {
       this.session.set(await this.api.finish(this.id()));
       await this.generateReport();
     } catch (err) {
-      this.actionError.set(err instanceof ApiError ? err.message : '操作失败');
+      this.showActionError(err);
     }
   }
 
@@ -183,7 +231,7 @@ export class InterviewPage implements OnInit {
       await this.api.cancel(this.id());
       await this.router.navigateByUrl('/app');
     } catch (err) {
-      this.actionError.set(err instanceof ApiError ? err.message : '操作失败');
+      this.showActionError(err);
     }
   }
 
@@ -194,12 +242,19 @@ export class InterviewPage implements OnInit {
       await this.api.createReport(this.id());
       await this.router.navigate(['/app/report', this.id()]);
     } catch (err) {
-      const e = err as ApiError;
-      if (e.code === 'REPORT_EXISTS') await this.router.navigate(['/app/report', this.id()]);
-      else this.actionError.set(e.message ?? '报告生成失败');
+      if (err instanceof ApiError && err.code === 'REPORT_EXISTS') await this.router.navigate(['/app/report', this.id()]);
+      else this.showActionError(err, '报告生成失败');
     } finally {
       this.evaluating.set(false);
     }
+  }
+
+  private showActionError(error: unknown, fallback = '操作失败') {
+    const message = error instanceof ApiError ? error.message : fallback;
+    const resetsAt = error instanceof ApiError && error.code === 'AI_QUOTA_EXCEEDED' && error.retryAfterSeconds !== null
+      ? Date.now() + error.retryAfterSeconds * 1000
+      : null;
+    this.actionError.set({ message, resetsAt });
   }
 
   protected labelFor(t: { role: string; kind: string }) {

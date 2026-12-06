@@ -12,6 +12,7 @@
   </div>
 }
 
+<div class="layout">
 <form [formRoot]="f" novalidate class="form">
   <fieldset class="group">
     <legend class="field-label">场景</legend>
@@ -64,7 +65,44 @@
   </div>
 
   <div class="field">
-    @if (!showMaterial()) {
+    <label class="field-label" for="question-source">主问题来源</label>
+    <select id="question-source" #source class="input" (change)="bankId.set(source.value)">
+      <option value="" [selected]="bankId() === ''">AI 根据场景出题</option>
+      @if (bankOptions.hasValue()) {
+        @for (bank of bankOptions.value(); track bank.id) {
+          <option [value]="bank.id" [selected]="bankId() === bank.id">{{ bank.name }}（{{ bank.questionCount }} 道题）</option>
+        }
+      }
+    </select>
+    @if (bankOptions.error()) {
+      <span class="field-hint">暂时无法读取题库。<button type="button" class="btn btn-quiet btn-sm" (click)="bankOptions.reload()">重试</button></span>
+    } @else if (bankOptions.isLoading()) {
+      <span class="field-hint" role="status">正在加载当前场景的题库…</span>
+    } @else if (bankId()) {
+      <span class="field-hint">优先从题库抽题，题量不足时由 AI 补齐。</span>
+    }
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="material-source">从材料库选择（可选）</label>
+    <select id="material-source" #materialSource class="input" (change)="materialId.set(materialSource.value)">
+      <option value="" [selected]="materialId() === ''">请选择材料</option>
+      @if (materialOptions.hasValue()) {
+        @for (item of materialOptions.value(); track item.id) {
+          <option [value]="item.id" [selected]="materialId() === item.id">{{ item.fileName }}</option>
+        }
+      }
+    </select>
+    @if (materialOptions.error()) {
+      <span class="field-hint">暂时无法读取材料。<button type="button" class="btn btn-quiet btn-sm" (click)="materialOptions.reload()">重试</button></span>
+    } @else if (!materialOptions.hasValue()) {
+      <span class="field-hint" role="status">正在加载材料库…</span>
+    } @else if (!materialOptions.value().length) {
+      <span class="field-hint">材料库为空。<a routerLink="/app/materials">上传材料</a></span>
+    }
+    @if (materialId()) {
+      <span class="field-hint">面试将使用这份材料作为提问背景。</span>
+    } @else if (!showMaterial()) {
       <button type="button" class="btn btn-quiet add-material" (click)="showMaterial.set(true)">添加简历或项目介绍（可选）</button>
     } @else {
       <label class="field-label" for="material">背景材料</label>
@@ -84,3 +122,27 @@
     <a class="btn btn-quiet" routerLink="/app">取消</a>
   </div>
 </form>
+
+<aside class="slip" aria-label="面试单预览">
+  @let s = slip();
+  <p class="slip-kicker">面试单</p>
+  <p class="slip-title serif">{{ s.position || '未填写岗位' }}</p>
+  <dl class="slip-list">
+    <div><dt>场景</dt><dd>{{ s.scene }}</dd></div>
+    <div><dt>难度</dt><dd>{{ s.difficulty }}<span>每题最多追问 {{ s.followups }} 次</span></dd></div>
+    <div><dt>主问题</dt><dd>{{ s.count }} 道<span>约 {{ estimate() }} 分钟</span></dd></div>
+    <div><dt>出题</dt><dd>{{ s.source }}</dd></div>
+    <div><dt>背景</dt><dd [class.none]="!s.material">{{ s.material ?? '不使用' }}</dd></div>
+  </dl>
+  <div class="slip-quote">
+    <span class="slip-who">面试官会这样开场</span>
+    <p class="serif">
+      @switch (f.scene().value()) {
+        @case ('hr') { 你好，请用两分钟介绍一下你自己，重点说说和{{ s.position ? '「' + s.position + '」' : '这个岗位' }}相关的经历。 }
+        @case ('defense') { 你好，请用一分钟说明{{ s.position ? '「' + s.position + '」' : '你们的项目' }}解决了什么问题，主要给谁用？ }
+        @default { 你好，先请你介绍一个在{{ s.position ? '「' + s.position + '」' : '这个' }}方向上做过的、最有挑战的项目。 }
+      }
+    </p>
+  </div>
+</aside>
+</div>

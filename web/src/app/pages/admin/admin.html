@@ -1,0 +1,131 @@
+<header class="page-head"><h1 class="page-title">管理后台</h1></header>
+
+@if (feedback(); as result) {
+  <p [class.banner]="result.error" [class.notice]="!result.error" [attr.role]="result.error ? 'alert' : 'status'">{{ result.message }}</p>
+}
+
+@if (overview.error(); as error) {
+  <p class="banner" role="alert">{{ message(error) }} <button class="btn btn-quiet" (click)="overview.reload()">重试</button></p>
+} @else if (!overview.hasValue()) {
+  <p class="meta loading-skeleton" role="status">正在加载平台概况…</p>
+} @else if (overview.value(); as data) {
+  <dl class="stats" aria-label="平台概况">
+    <div><dt>注册用户</dt><dd><strong class="serif">{{ data.users.total }}</strong></dd><dd class="meta">学员 {{ data.users.student }}，教练 {{ data.users.coach }}，管理员 {{ data.users.admin }}</dd></div>
+    <div><dt>已完成面试</dt><dd><strong class="serif">{{ data.sessions.completed }}</strong></dd><dd class="meta">共 {{ data.sessions.total }} 场，今日新建 {{ data.sessions.today }} 场</dd></div>
+    <div><dt>训练营</dt><dd><strong class="serif">{{ data.camps }}</strong></dd></div>
+    <div><dt>今日 AI 调用</dt><dd><strong class="serif">{{ data.aiCallsToday }}</strong></dd><dd class="meta">{{ data.aiProvider }}，{{ data.aiDailyQuota ? '每人每天 ' + data.aiDailyQuota + ' 次' : '已暂停' }}</dd></div>
+  </dl>
+
+  <section class="section" aria-labelledby="quota-title">
+    <div class="section-head"><h2 id="quota-title">AI 调用额度</h2></div>
+    <form class="form-grid quota" [formRoot]="quotaForm" novalidate>
+      <label class="field">
+        <span class="field-label">每人每天可调用次数</span>
+        <input class="input" type="number" step="1" [formField]="quotaForm.aiDailyQuota" aria-describedby="quota-hint" />
+        @for (error of quotaForm.aiDailyQuota().errors(); track error.kind) {
+          <span class="field-error">{{ error.message }}</span>
+        }
+      </label>
+      <div>
+        <button class="btn btn-ghost" type="submit" [disabled]="quotaForm().submitting() || overview.isLoading() || quotaForm.aiDailyQuota().value() === data.aiDailyQuota">保存额度</button>
+      </div>
+    </form>
+    <p id="quota-hint" class="field-hint">保存后立即生效，当天已用次数继续计入。设为 0 会暂停 AI 练习。</p>
+    @if (quotaFeedback(); as result) {
+      <p class="quota-feedback" [class.banner]="result.error" [class.notice]="!result.error" [attr.role]="result.error ? 'alert' : 'status'">{{ result.message }}</p>
+    }
+  </section>
+
+  <section class="section" aria-labelledby="reviews-title">
+    <div class="section-head"><h2 id="reviews-title">题库审核</h2><span class="section-note">{{ data.pendingBanks.length }} 项待审核</span></div>
+    <ul class="rows">
+      @for (bank of data.pendingBanks; track bank.id) {
+        <li class="review-row">
+          <div>
+            <a class="row-link" [routerLink]="['/app/banks', bank.id]">{{ bank.name }}</a>
+            <p class="meta">{{ bank.ownerNickname }}，{{ sceneLabel(bank.scene) }}，{{ bank.questionCount }} 道题</p>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-sm" [disabled]="busy() || overview.isLoading()" (click)="review(bank.id, 'approved')">通过</button>
+            <button class="btn btn-ghost btn-sm" [disabled]="busy() || overview.isLoading()" (click)="review(bank.id, 'rejected')">退回</button>
+          </div>
+        </li>
+      } @empty { <li class="empty-note">当前没有待审核的题库。</li> }
+    </ul>
+  </section>
+}
+
+<section class="section" aria-labelledby="users-title">
+  <div class="section-head"><h2 id="users-title">用户管理</h2></div>
+  <form class="filter" (ngSubmit)="search()">
+    <label class="field"><span class="field-label">昵称或邮箱</span><input class="input" [(ngModel)]="keyword" name="keyword" maxlength="60" /></label>
+    <label class="field">
+      <span class="field-label">用户角色</span>
+      <select class="input" [(ngModel)]="roleFilter" name="role">
+        <option value="">全部角色</option>
+        @for (role of roles; track role) { <option [value]="role">{{ labels[role] }}</option> }
+      </select>
+    </label>
+    <button type="submit" class="btn btn-ghost">查询</button>
+  </form>
+
+  @if (users.error(); as error) {
+    <p class="banner" role="alert">{{ message(error) }} <button class="btn btn-quiet" (click)="users.reload()">重试</button></p>
+  } @else if (!users.hasValue()) {
+    <p class="meta loading-skeleton" role="status">正在查询用户…</p>
+  } @else if (users.value(); as page) {
+    @if (page.items.length) {
+      <div class="table-wrap" tabindex="0" role="region" aria-label="用户列表">
+        <table class="table">
+          <thead><tr><th scope="col">用户</th><th scope="col">角色</th><th scope="col">面试场次</th><th scope="col">今日 AI 调用</th></tr></thead>
+          <tbody>
+            @for (user of page.items; track user.id) {
+              <tr>
+                <td><strong>{{ user.nickname }}</strong><br /><span class="meta">{{ user.email }}</span></td>
+                <td>
+                  @if (user.id === auth.user()?.id) { {{ labels[user.role] }}（当前账号） }
+                  @else {
+                    <div class="role-control">
+                      <select #roleSelect class="input" [attr.aria-label]="user.nickname + '的角色'" [disabled]="busy() || users.isLoading()">
+                        @for (role of roles; track role) { <option [value]="role" [selected]="role === user.role">{{ labels[role] }}</option> }
+                      </select>
+                      <button class="btn btn-ghost btn-sm nowrap" [disabled]="busy() || users.isLoading()" (click)="saveRole(user.id, roleSelect.value)">保存</button>
+                    </div>
+                  }
+                </td>
+                <td>{{ user.sessionCount }}</td><td>{{ user.aiCallsToday }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else { <p class="empty-note">没有符合条件的用户。</p> }
+    @if (page.total > page.pageSize || page.page > 1) {
+      <div class="pagination">
+        <button class="btn btn-ghost btn-sm" [disabled]="page.page <= 1 || users.isLoading()" (click)="turnPage(page.page - 1)">上一页</button>
+        <span class="meta">第 {{ page.page }} 页，共 {{ page.total }} 名用户</span>
+        <button class="btn btn-ghost btn-sm" [disabled]="page.page * page.pageSize >= page.total || users.isLoading()" (click)="turnPage(page.page + 1)">下一页</button>
+      </div>
+    }
+  }
+</section>
+
+<section class="section" aria-labelledby="logs-title">
+  <div class="section-head"><h2 id="logs-title">最近的审计日志</h2></div>
+  @if (logs.error(); as error) {
+    <p class="banner" role="alert">{{ message(error) }} <button class="btn btn-quiet" (click)="logs.reload()">重试</button></p>
+  } @else if (!logs.hasValue()) {
+    <p class="meta loading-skeleton" role="status">正在加载审计日志…</p>
+  } @else if (logs.value().length) {
+    <div class="table-wrap" tabindex="0" role="region" aria-label="审计日志">
+      <table class="table">
+        <thead><tr><th scope="col">时间</th><th scope="col">操作者</th><th scope="col">操作</th><th scope="col">详情</th></tr></thead>
+        <tbody>
+          @for (log of logs.value(); track log.id) {
+            <tr><td>{{ log.createdAt | date: 'M月d日 HH:mm' }}</td><td>{{ log.actor }}</td><td>{{ log.action }}</td><td>{{ log.detail || log.targetId }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else { <p class="empty-note">还没有审计记录。</p> }
+</section>

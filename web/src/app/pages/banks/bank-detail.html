@@ -1,0 +1,90 @@
+<a class="crumb" routerLink="/app/banks">题库</a>
+@if (bank.error(); as loadError) {
+  <p class="banner" role="alert">{{ errorMessage(loadError) }} <button class="btn btn-quiet" (click)="bank.reload()">重试</button></p>
+} @else if (!bank.hasValue()) {
+  <p class="meta loading-skeleton" role="status">正在打开题库…</p>
+} @else if (bank.value(); as detail) {
+  <header class="page-head">
+    <div>
+      <h1 class="page-title">{{ detail.name }}</h1>
+      <p class="page-lead">{{ sceneLabel(detail.scene) }}，{{ detail.questionCount }} 道题，{{ detail.ownerNickname }} 创建</p>
+      @if (detail.description) { <p class="page-lead">{{ detail.description }}</p> }
+    </div>
+    <span class="tag" [class.tag-probe]="detail.reviewStatus === 'pending'" [class.tag-ok]="detail.reviewStatus === 'approved'">
+      {{ reviewLabel[detail.reviewStatus] }}
+    </span>
+  </header>
+
+  @if (canEdit() && !editingBank() && !questionEditor()) {
+    <div class="form-actions">
+      <button class="btn btn-ghost btn-sm" [disabled]="deleting()" (click)="editingBank.set(true)">编辑题库</button>
+      <button class="btn btn-quiet btn-sm" [disabled]="deleting()" (click)="remove()">删除题库</button>
+    </div>
+  }
+  @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
+  @if (error()) { <p class="banner" role="alert">{{ error() }}</p> }
+
+  @if (editingBank()) {
+    <section class="panel form-grid" aria-labelledby="edit-bank">
+      <h2 id="edit-bank">编辑题库</h2>
+      <mm-bank-form [bank]="detail" (saved)="refresh('题库已保存')" (cancelled)="editingBank.set(false)" />
+    </section>
+  }
+
+  <section class="section" aria-labelledby="bank-questions">
+    <div class="section-head">
+      <h2 id="bank-questions">题目</h2>
+      @if (canEdit() && !questionEditor() && !editingBank()) {
+        <button class="btn btn-sm" [disabled]="deleting() || detail.questionCount >= 50" (click)="editQuestion()">添加题目</button>
+      }
+    </div>
+    @if (questionEditor()?.bankId === detail.id) {
+      <form class="panel form-grid" [formRoot]="fields" novalidate>
+        <h3>{{ questionEditor()?.questionId ? '编辑题目' : '添加题目' }}</h3>
+        <label class="field">
+          <span class="field-label">题干</span>
+          <textarea class="input" rows="3" [formField]="fields.content"></textarea>
+          @if (fields.content().touched()) {
+            @for (error of fields.content().errors(); track error.kind) { <span class="field-error">{{ error.message }}</span> }
+          }
+        </label>
+        <label class="field">
+          <span class="field-label">难度</span>
+          <select class="input" [formField]="fields.difficulty">
+            @for (level of difficulties; track level.value) { <option [value]="level.value">{{ level.label }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">参考要点（可选，每行一条）</span>
+          <textarea class="input" rows="3" [formField]="fields.keyPoints"></textarea>
+          @for (error of fields.keyPoints().errors(); track error.kind) { <span class="field-error">{{ error.message }}</span> }
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn" [disabled]="fields().submitting()">保存题目</button>
+          <button type="button" class="btn btn-quiet" [disabled]="fields().submitting()" (click)="questionEditor.set(null)">取消</button>
+        </div>
+      </form>
+    }
+    <ol class="rows">
+      @for (question of detail.questions; track question.id; let index = $index) {
+        <li class="question">
+          <div>
+            <p class="meta">第 {{ index + 1 }} 题，{{ difficultyLabel(question.difficulty) }}</p>
+            <h3 class="serif">{{ question.content }}</h3>
+            @if (question.keyPoints.length) {
+              <ul class="points" aria-label="参考要点">
+                @for (point of question.keyPoints; track $index) { <li>{{ point }}</li> }
+              </ul>
+            }
+          </div>
+          @if (canEdit() && !questionEditor() && !editingBank()) {
+            <div class="form-actions">
+              <button class="btn btn-ghost btn-sm" [disabled]="deleting()" (click)="editQuestion(question)">编辑</button>
+              <button class="btn btn-quiet btn-sm" [disabled]="deleting()" (click)="remove(question)">删除</button>
+            </div>
+          }
+        </li>
+      } @empty { <li class="empty-note">这个题库还没有题目。</li> }
+    </ol>
+  </section>
+}

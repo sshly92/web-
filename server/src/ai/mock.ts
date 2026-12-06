@@ -65,7 +65,7 @@ export function mockInterviewerText(req: InterviewerRequest): string {
     const n = turns.filter((t) => t.kind === 'followup').length;
     return FOLLOWUPS[n % FOLLOWUPS.length].replace('{snippet}', snippetOf(lastAnswer));
   }
-  const question = pickQuestion(session, questionIndex);
+  const question = req.presetQuestion ?? pickQuestion(session, questionIndex);
   return questionIndex === 1 ? `你好，我是今天的面试官。我们直接开始吧。${question}` : question;
 }
 

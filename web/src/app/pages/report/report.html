@@ -1,78 +1,134 @@
-<a class="back" routerLink="/app">练习台</a>
+@if (camp(); as campId) {
+  <a class="back no-print" [routerLink]="['/app/camps', campId]">返回训练营</a>
+} @else {
+  <a class="back no-print" routerLink="/app">练习台</a>
+}
 
 @if (data.isLoading()) {
-  <p class="state" aria-busy="true">正在打开报告…</p>
+  <p class="state loading-skeleton" aria-busy="true" role="status">正在打开报告…</p>
 } @else if (data.error()) {
   <div class="state">
     <p class="banner" role="alert">{{ errorMessage(data.error()) }}</p>
     <div class="state-actions">
       <button type="button" class="btn btn-ghost" (click)="data.reload()">重试</button>
-      <a class="btn btn-quiet" [routerLink]="['/interview', id()]">回到面试间</a>
+      @if (!camp()) { <a class="btn btn-quiet" [routerLink]="['/interview', id()]">回到面试间</a> }
     </div>
   </div>
 } @else if (data.value(); as d) {
   <header class="head">
     <h1 class="serif">{{ d.session.position }}</h1>
     <p class="meta">
+      @if (d.session.access !== 'owner' && d.session.ownerNickname) { {{ d.session.ownerNickname }}， }
       {{ sceneLabel(d.session.scene) }}，{{ difficultyLabel(d.session.difficulty) }}，<time [attr.datetime]="d.report.createdAt">{{ d.report.createdAt | date: 'yyyy年M月d日 HH:mm' }}</time>
     </p>
   </header>
 
-  <section class="overview" aria-label="总评">
-    <div class="total">
-      <span class="total-score serif" [attr.aria-label]="'总分 ' + d.report.totalScore">{{ d.report.totalScore }}</span>
-      <span class="verdict">{{ verdict() }}</span>
-      <p class="summary">{{ d.report.summary }}</p>
-    </div>
-    <div class="radar">
-      <mm-radar [data]="d.report.dimensions" />
-    </div>
-  </section>
+  <div class="layout">
+    <aside class="card" aria-label="成绩单">
+      <div class="total">
+        <span class="total-score serif" [attr.aria-label]="'总分 ' + d.report.totalScore">{{ d.report.totalScore }}</span>
+        <span class="verdict">{{ verdict() }}</span>
+      </div>
 
-  <section class="dims" aria-labelledby="dims-title">
-    <h2 id="dims-title" class="section-title">五个维度</h2>
-    <ul>
-      @for (dim of d.report.dimensions; track dim.key) {
-        <li>
-          <span class="dim-label">{{ dim.label }}</span>
-          <span class="bar" aria-hidden="true"><span [style.width.%]="dim.score"></span></span>
-          <span class="dim-score serif">{{ dim.score }}</span>
-          <span class="dim-comment">{{ dim.comment }}</span>
-        </li>
-      }
-    </ul>
-  </section>
+      <div class="radar">
+        <mm-radar [data]="d.report.dimensions" />
+      </div>
 
-  <section class="questions" aria-labelledby="q-title">
-    <h2 id="q-title" class="section-title">逐题点评</h2>
-    <p class="legend"><span class="mark">荧光笔</span>标出的是你说得好的句子，下次可以保留。</p>
-    <ol>
-      @for (q of questions(); track q.questionIndex) {
-        <li class="q">
-          <div class="q-head">
-            <span class="q-no">第 {{ q.questionIndex }} 题</span>
-            @if (q.followups) {
-              <span class="q-probe">被追问 {{ q.followups }} 次</span>
-            }
-            <span class="q-score serif">{{ q.score }}</span>
-          </div>
-          <p class="q-text serif">{{ q.question }}</p>
-          @for (segments of q.answers; track $index) {
-            <p class="answer">@for (seg of segments; track $index) {@if (seg.marked) {<span class="mark">{{ seg.text }}</span>} @else {<span>{{ seg.text }}</span>}}</p>
+      <section class="dims" aria-labelledby="dims-title">
+        <h2 id="dims-title" class="card-title">五个维度</h2>
+        <ul>
+          @for (dim of d.report.dimensions; track dim.key) {
+            <li [class.weak]="dim.key === weakestKey()">
+              <span class="dim-label">{{ dim.label }}</span>
+              <span class="bar" aria-hidden="true"><span [style.width.%]="dim.score"></span></span>
+              <span class="dim-score">{{ dim.score }}</span>
+              <span class="dim-comment">{{ dim.comment }}</span>
+            </li>
           }
-          <p class="q-comment">{{ q.comment }}</p>
-        </li>
-      }
-    </ol>
-  </section>
+        </ul>
+      </section>
 
-  <section class="advice" aria-labelledby="advice-title">
-    <h2 id="advice-title" class="section-title">下次可以这样改</h2>
-    <ul>
-      @for (s of d.report.suggestions; track $index) {
-        <li>{{ s }}</li>
+      <nav class="jump no-print" aria-label="跳到题目">
+        <h2 class="card-title">逐题得分</h2>
+        <ol>
+          @for (q of questions(); track q.questionIndex) {
+            <li>
+              <a [href]="'#q-' + q.questionIndex" (click)="jump($event, q.questionIndex)">
+                <span>第 {{ q.questionIndex }} 题</span>
+                <span class="jump-bar" aria-hidden="true"><span [style.width.%]="q.score"></span></span>
+                <strong>{{ q.score }}</strong>
+              </a>
+            </li>
+          }
+        </ol>
+      </nav>
+
+      <div class="card-actions no-print">
+        @if (d.session.access === 'owner') { <a class="btn" routerLink="/app/new">再练一场</a> }
+        <button type="button" class="btn btn-ghost" (click)="print()">打印 / 导出 PDF</button>
+      </div>
+    </aside>
+
+    <div class="body">
+      <section class="summary" aria-label="总评">
+        <p class="serif">{{ d.report.summary }}</p>
+      </section>
+
+      @if (d.report.coachComment || d.session.access !== 'owner') {
+        <section class="coach" aria-labelledby="coach-title">
+          <h2 id="coach-title" class="section-title">教练点评</h2>
+          @if (d.session.access === 'owner') {
+            <p class="coach-comment">{{ d.report.coachComment }}</p>
+          } @else {
+            <form class="form-grid" [formRoot]="coachForm" novalidate>
+              <label class="field">
+                <span class="field-label">给学员的反馈</span>
+                <textarea class="input" rows="4" [formField]="coachForm.comment"></textarea>
+                @for (error of coachForm.comment().errors(); track error.kind) { <span class="field-error">{{ error.message }}</span> }
+              </label>
+              @if (commentFeedback(); as result) {
+                <p [class.banner]="result.error" [class.notice]="!result.error" [attr.role]="result.error ? 'alert' : 'status'">{{ result.message }}</p>
+              }
+              <div class="form-actions">
+                <button class="btn" type="submit" [disabled]="coachForm().submitting()">保存点评</button>
+              </div>
+            </form>
+          }
+          @if (d.report.coachCommentedAt) { <p class="meta">更新于 {{ d.report.coachCommentedAt | date: 'M月d日 HH:mm' }}</p> }
+        </section>
       }
-    </ul>
-    <a class="btn" routerLink="/app/new">再练一场</a>
-  </section>
+
+      <section class="questions" aria-labelledby="q-title">
+        <h2 id="q-title" class="section-title">逐题点评</h2>
+        <p class="legend"><span class="mark">荧光笔</span>标出的是你说得好的句子，下次可以保留。</p>
+        <ol>
+          @for (q of questions(); track q.questionIndex) {
+            <li class="q" [id]="'q-' + q.questionIndex" tabindex="-1">
+              <div class="q-head">
+                <span class="q-no">第 {{ q.questionIndex }} 题</span>
+                @if (q.followups) {
+                  <span class="q-probe">被追问 {{ q.followups }} 次</span>
+                }
+                <span class="q-score serif">{{ q.score }}</span>
+              </div>
+              <p class="q-text serif">{{ q.question }}</p>
+              @for (segments of q.answers; track $index) {
+                <p class="answer">@for (seg of segments; track $index) {@if (seg.marked) {<span class="mark">{{ seg.text }}</span>} @else {<span>{{ seg.text }}</span>}}</p>
+              }
+              <p class="q-comment">{{ q.comment }}</p>
+            </li>
+          }
+        </ol>
+      </section>
+
+      <section class="advice" aria-labelledby="advice-title">
+        <h2 id="advice-title" class="section-title">下次可以这样改</h2>
+        <ul>
+          @for (s of d.report.suggestions; track $index) {
+            <li>{{ s }}</li>
+          }
+        </ul>
+      </section>
+    </div>
+  </div>
 }

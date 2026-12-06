@@ -1,0 +1,9 @@
+.git
+.env
+**/.env
+**/node_modules
+**/dist
+**/.angular
+**/test-results
+**/playwright-report
+server/data

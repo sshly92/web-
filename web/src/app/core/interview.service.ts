@@ -51,6 +51,14 @@ export class InterviewService {
     return this.call(this.http.patch<Session>(`/api/sessions/${id}`, { action: 'finish' }));
   }
 
+  pause(id: string) {
+    return this.call(this.http.patch<Session>(`/api/sessions/${id}`, { action: 'pause' }));
+  }
+
+  resume(id: string) {
+    return this.call(this.http.patch<Session>(`/api/sessions/${id}`, { action: 'resume' }));
+  }
+
   cancel(id: string) {
     return this.call(this.http.patch<Session>(`/api/sessions/${id}`, { action: 'cancel' }));
   }
@@ -61,6 +69,10 @@ export class InterviewService {
 
   getReport(id: string) {
     return this.call(this.http.get<Report>(`/api/sessions/${id}/report`));
+  }
+
+  saveCoachComment(id: string, coachComment: string | null) {
+    return this.call(this.http.patch<Report>(`/api/sessions/${id}/report`, { coachComment }));
   }
 
   stats() {

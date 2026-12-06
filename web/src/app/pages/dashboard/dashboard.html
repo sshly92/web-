@@ -22,77 +22,166 @@
   </aside>
 }
 
-<section class="figures" aria-label="练习统计">
-  @if (stats.isLoading()) {
-    <p class="loading">正在统计…</p>
-  } @else if (stats.error()) {
-    <p class="banner" role="alert">{{ errorMessage(stats.error()) }} <button class="btn btn-quiet" (click)="stats.reload()">重试</button></p>
-  } @else if (stats.value(); as st) {
-    <dl class="nums">
-      <div>
-        <dt>完成场次</dt>
-        <dd class="serif">{{ st.completed }}</dd>
-      </div>
-      <div>
-        <dt>平均分</dt>
-        <dd class="serif">{{ st.averageScore ?? '–' }}</dd>
-      </div>
-      <div>
-        <dt>最高分</dt>
-        <dd class="serif">{{ st.bestScore ?? '–' }}</dd>
-      </div>
-    </dl>
-    <div class="curve">
-      <span class="curve-label">最近得分</span>
-      <mm-sparkline [points]="trend()" />
-    </div>
-  }
-</section>
-
-<section class="history" aria-labelledby="history-title">
-  <h2 id="history-title">练习记录</h2>
-
-  @if (history.isLoading() && !history.hasValue()) {
-    <ul class="rows skeleton" aria-hidden="true">
-      @for (i of [1, 2, 3]; track i) {
-        <li class="row"><span></span><span></span><span></span></li>
+<div class="layout">
+  <div class="main-col">
+    <section class="figures" aria-label="练习统计">
+      @if (stats.isLoading() && !stats.hasValue()) {
+        <p class="loading loading-skeleton" role="status">正在统计…</p>
+      } @else if (stats.error()) {
+        <p class="banner" role="alert">{{ errorMessage(stats.error()) }} <button class="btn btn-quiet" (click)="stats.reload()">重试</button></p>
+      } @else if (stats.value(); as st) {
+        <dl class="nums">
+          <div>
+            <dt>完成场次</dt>
+            <dd class="serif">{{ st.completed }}</dd>
+          </div>
+          <div>
+            <dt>平均分</dt>
+            <dd class="serif">{{ st.averageScore ?? '–' }}</dd>
+          </div>
+          <div>
+            <dt>最高分</dt>
+            <dd class="serif">{{ st.bestScore ?? '–' }}</dd>
+          </div>
+        </dl>
+        <div class="curve">
+          <h2 class="curve-label">最近得分@if (trend().length > 1) {<span>点击圆点查看对应报告</span>}</h2>
+          <mm-score-chart [points]="trend()" />
+        </div>
       }
-    </ul>
-  } @else if (history.error()) {
-    <p class="banner" role="alert">{{ errorMessage(history.error()) }} <button class="btn btn-quiet" (click)="history.reload()">重试</button></p>
-  } @else if (history.value(); as h) {
-    @if (h.items.length === 0) {
-      <div class="empty">
-        <p class="serif empty-line">面试官已经就位，就差你了。</p>
-        <p class="empty-hint">选一个岗位，花 10 分钟完成你的第一场模拟面试。</p>
-        <a class="btn" routerLink="/app/new">开始第一场</a>
-      </div>
-    } @else {
-      <ul class="rows">
-        @for (s of h.items; track s.id) {
-          <li class="row" [class.is-cancelled]="s.status === 'cancelled'">
-            <time class="date" [attr.datetime]="s.createdAt">{{ s.createdAt | date: 'M月d日 HH:mm' }}</time>
-            <div class="what">
-              <span class="pos">{{ s.position }}</span>
-              <span class="meta">{{ sceneLabel(s.scene) }}，{{ difficultyLabel(s.difficulty) }}，{{ s.questionCount }} 题</span>
-            </div>
-            <span class="status" [attr.data-status]="s.status">{{ statusLabel[s.status] }}</span>
-            <span class="score serif">{{ s.totalScore ?? '' }}</span>
-            @if (linkFor(s); as link) {
-              <a class="go" [routerLink]="link">{{ actionLabel(s) }}</a>
-            } @else {
-              <span class="go"></span>
-            }
-          </li>
+    </section>
+
+    <section class="history" aria-labelledby="history-title">
+      <div class="history-head">
+        <h2 id="history-title">练习记录</h2>
+        @if (history.value(); as h) {
+          <span class="count">共 {{ h.total }} 场</span>
         }
-      </ul>
-      @if (totalPages() > 1) {
-        <nav class="pager" aria-label="分页">
-          <button class="btn btn-quiet" [disabled]="page() === 1" (click)="page.set(page() - 1)">上一页</button>
-          <span>{{ page() }} / {{ totalPages() }}</span>
-          <button class="btn btn-quiet" [disabled]="page() === totalPages()" (click)="page.set(page() + 1)">下一页</button>
-        </nav>
+      </div>
+
+      @if (history.isLoading() && !history.hasValue()) {
+        <ul class="rows skeleton" aria-hidden="true">
+          @for (i of [1, 2, 3]; track i) {
+            <li class="row"><span></span><span></span><span></span></li>
+          }
+        </ul>
+      } @else if (history.error()) {
+        <p class="banner" role="alert">{{ errorMessage(history.error()) }} <button class="btn btn-quiet" (click)="history.reload()">重试</button></p>
+      } @else if (history.value(); as h) {
+        @if (h.items.length === 0) {
+          <div class="empty">
+            <p class="serif empty-line">面试官已经就位，就差你了。</p>
+            <p class="empty-hint">选一个岗位，花 10 分钟完成你的第一场模拟面试。</p>
+            <a class="btn" routerLink="/app/new">开始第一场</a>
+          </div>
+        } @else {
+          <ul class="rows">
+            @for (s of h.items; track s.id) {
+              <li class="row" [class.is-cancelled]="s.status === 'cancelled'" [class.clickable]="!!linkFor(s)" (click)="openRow(s, $event)">
+                <span class="score serif" [class.empty-score]="s.totalScore === null">{{ s.totalScore ?? '–' }}</span>
+                <div class="what">
+                  <span class="pos">
+                    {{ s.position }}
+                    @if (s.assignmentTitle) {
+                      <span class="tag tag-probe">{{ s.assignmentTitle }}</span>
+                    }
+                  </span>
+                  <span class="meta">
+                    {{ sceneLabel(s.scene) }}，{{ difficultyLabel(s.difficulty) }}，{{ s.questionCount }} 题，<time [attr.datetime]="s.createdAt">{{ s.createdAt | date: 'M月d日 HH:mm' }}</time>
+                  </span>
+                </div>
+                <span class="status" [attr.data-status]="s.status">{{ statusLabel[s.status] }}</span>
+                @if (linkFor(s); as link) {
+                  <a class="go" [routerLink]="link">{{ actionLabel(s) }}</a>
+                } @else {
+                  <span class="go"></span>
+                }
+              </li>
+            }
+          </ul>
+          @if (totalPages() > 1) {
+            <nav class="pager" aria-label="分页">
+              <button class="btn btn-quiet" [disabled]="page() === 1" (click)="page.set(page() - 1)">上一页</button>
+              <span>{{ page() }} / {{ totalPages() }}</span>
+              <button class="btn btn-quiet" [disabled]="page() === totalPages()" (click)="page.set(page() + 1)">下一页</button>
+            </nav>
+          }
+        }
       }
+    </section>
+  </div>
+
+  <aside class="side-col" aria-label="概览">
+    @if (dimensions().length && stats.value()?.completed) {
+      <section class="side-block" aria-labelledby="profile-title">
+        <h2 id="profile-title">能力画像</h2>
+        <ul class="dims">
+          @for (d of dimensions(); track d.key) {
+            <li [class.weak]="d.key === weakest()?.key">
+              <span class="dim-label">{{ d.label }}</span>
+              <span class="dim-bar" aria-hidden="true"><span [style.width.%]="d.average ?? 0"></span></span>
+              <span class="dim-val">{{ d.average ?? '–' }}</span>
+            </li>
+          }
+        </ul>
+        <p class="side-note">按全部已完成场次的平均分计算。标黄的一项最需要加强。</p>
+      </section>
     }
-  }
-</section>
+
+    @if (auth.isCoach()) {
+      @if (coachCamps.value(); as camps) {
+        <section class="side-block" aria-labelledby="coach-title">
+          <h2 id="coach-title">我带的训练营</h2>
+          @if (camps.length === 0) {
+            <p class="side-note">还没有训练营。<a routerLink="/app/camps">创建一个</a>，把邀请码发给学员。</p>
+          } @else {
+            <ul class="todo">
+              @for (c of camps; track c.id) {
+                <li>
+                  <a [routerLink]="['/app/camps', c.id]">{{ c.name }}</a>
+                  <span class="meta">{{ c.memberCount }} 名学员，{{ c.assignmentCount }} 个任务</span>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+      }
+    } @else if (todo.value(); as tasks) {
+      <section class="side-block" aria-labelledby="todo-title">
+        <h2 id="todo-title">训练营任务</h2>
+        @if (tasks.length === 0) {
+          <p class="side-note">没有待完成的任务。<a routerLink="/app/camps">去训练营</a>看看排名，或者用邀请码加入新的训练营。</p>
+        } @else {
+          <ul class="todo">
+            @for (t of tasks; track t.id) {
+              <li>
+                <a [routerLink]="['/app/camps', t.campId]">{{ t.title }}</a>
+                <span class="meta">
+                  {{ t.campName }}
+                  @if (t.dueAt) {
+                    ，<span [class.overdue]="isOverdue(t.dueAt)">{{ isOverdue(t.dueAt) ? '已截止' : (t.dueAt | date: 'M月d日 HH:mm') + ' 截止' }}</span>
+                  }
+                </span>
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    }
+
+    @if (stats.value()?.aiQuota; as quota) {
+      <section class="side-block" aria-labelledby="quota-title">
+        <h2 id="quota-title">今日 AI 额度</h2>
+        @if (quota.limit === 0) {
+          <p class="side-note">AI 练习暂时暂停，请联系管理员。</p>
+        } @else {
+          <div class="quota-bar" role="meter" [attr.aria-valuenow]="quota.used" aria-valuemin="0" [attr.aria-valuemax]="quota.limit" aria-label="今日已用 AI 次数">
+            <span [style.width.%]="quotaPercent()" [class.high]="quotaPercent() >= 80"></span>
+          </div>
+          <p class="quota-text"><strong>剩余 {{ quota.remaining }}</strong> / {{ quota.limit }} 次</p>
+          <p class="side-note">每次提问和生成报告各算一次，{{ quota.resetsAt | date: 'M月d日 HH:mm' }} 重置。</p>
+        }
+      </section>
+    }
+  </aside>
+</div>

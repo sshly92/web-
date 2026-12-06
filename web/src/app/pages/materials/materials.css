@@ -1,0 +1,15 @@
+.upload { max-width: 42rem; }
+.upload h2 { font-size: var(--t-md); }
+.dropzone { position: relative; display: grid; gap: var(--space-1); justify-items: center; text-align: center; padding: var(--space-6) var(--space-5); border: 1.5px dashed var(--rule); border-radius: var(--radius-m); background: var(--paper); cursor: pointer; transition: border-color 0.15s var(--ease), background 0.15s var(--ease); }
+.dropzone::before { content: ""; width: 2rem; height: 2.5rem; margin-bottom: var(--space-2); border: 1.5px solid var(--ink); border-radius: 2px; background: linear-gradient(var(--ink), var(--ink)) 50% 40% / 55% 1.5px no-repeat, linear-gradient(var(--ink), var(--ink)) 50% 60% / 55% 1.5px no-repeat, linear-gradient(var(--mark), var(--mark)) 50% 80% / 55% 5px no-repeat, var(--sheet); }
+.dropzone:hover { border-color: var(--graphite); background: var(--sheet); }
+.dropzone.dragging, .dropzone:focus-within { border-color: var(--ink); background: var(--probe-soft); outline: 2px solid var(--ink); outline-offset: 2px; }
+.chosen-file { padding: var(--space-2) var(--space-3); border-left: 3px solid var(--mark); background: var(--paper); font-weight: 600; }
+.chosen-file, .material-row h3 { overflow-wrap: anywhere; }
+.feedback, .pagination { margin-top: var(--space-3); }
+.material-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3) var(--space-4); align-items: start; }
+.material-row h3 { font: 600 var(--t-base) var(--serif); }
+.skills { display: flex; flex-wrap: wrap; list-style: none; padding: 0; margin: var(--space-2) 0 0; gap: var(--space-2); }
+.preview { grid-column: 1 / -1; border-left: 2px solid var(--probe); padding-left: var(--space-4); }
+.preview-text { color: var(--graphite); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 68ch; }
+@media (max-width: 620px) { .material-row { grid-template-columns: 1fr; } }

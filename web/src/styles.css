@@ -266,3 +266,238 @@ textarea.input {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Shared page patterns (second iteration) ---------- */
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-5);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-6);
+}
+
+.page-title {
+  font-family: var(--serif);
+  font-size: var(--t-2xl);
+}
+
+.page-lead {
+  margin-top: var(--space-2);
+  max-width: var(--measure);
+  color: var(--graphite);
+}
+
+.crumb {
+  display: inline-block;
+  margin-bottom: var(--space-3);
+  font-size: var(--t-sm);
+  color: var(--graphite);
+  text-underline-offset: 3px;
+}
+
+.crumb::before {
+  content: '‹ ';
+}
+
+.section {
+  margin-top: var(--space-7);
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.section-head h2 {
+  font-size: var(--t-md);
+}
+
+.section-note {
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.rows > li {
+  padding-block: var(--space-4);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.row-link {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.row-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.meta {
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+
+.tag {
+  display: inline-block;
+  padding: 0.05rem var(--space-2);
+  border-radius: var(--radius-s);
+  background: var(--paper-deep);
+  color: var(--graphite);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tag-probe {
+  background: var(--probe-soft);
+  color: var(--probe);
+}
+
+.tag-ok {
+  background: #e3f1ea;
+  color: var(--ok);
+}
+
+.tag-live {
+  background: #fbe9eb;
+  color: var(--live);
+}
+
+.panel {
+  padding: var(--space-5);
+  background: var(--sheet);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius-m);
+}
+
+.form-grid {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.form-grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.form-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.empty-note {
+  padding: var(--space-6) 0;
+  color: var(--graphite);
+}
+
+.empty-note .serif {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--t-lg);
+  color: var(--ink);
+}
+
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--ok);
+  background: #e3f1ea;
+  color: #12563b;
+  font-size: var(--t-sm);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+}
+
+.table th {
+  text-align: left;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--graphite);
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.table td {
+  padding: var(--space-3) var(--space-3) var(--space-3) 0;
+  border-bottom: 1px solid var(--rule-soft);
+  vertical-align: middle;
+}
+
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+select.input {
+  appearance: none;
+  padding-right: 2rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--graphite) 50%), linear-gradient(135deg, var(--graphite) 50%, transparent 50%);
+  background-position: calc(100% - 1rem) 55%, calc(100% - 0.7rem) 55%;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+}
+
+.btn-sm {
+  min-height: 2.1rem;
+  padding: 0 var(--space-3);
+  font-size: var(--t-sm);
+}
+
+@media (max-width: 680px) {
+  .form-grid.two {
+    grid-template-columns: 1fr;
+  }
+  .page-title {
+    font-size: var(--t-xl);
+  }
+}
+.loading-skeleton::after {
+  content: '';
+  display: block;
+  width: min(100%, 28rem);
+  height: 2.75rem;
+  margin-block: var(--space-3);
+  border-radius: var(--radius-s);
+  background: linear-gradient(var(--rule), var(--rule)) 0 0 / 76% 0.55rem no-repeat,
+              linear-gradient(var(--rule), var(--rule)) 0 1.4rem / 52% 0.55rem no-repeat;
+}
+
+/* 打印：隐藏导航与操作按钮，统一白底 */
+@media print {
+  body {
+    background: #fff;
+  }
+  .bar,
+  .no-print,
+  mm-shell > header {
+    display: none !important;
+  }
+  .page {
+    width: 100%;
+  }
+  .main {
+    padding: 0 !important;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

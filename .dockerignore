@@ -1,6 +1,13 @@
 .git
 .env
 **/.env
+.env.*
+**/.env.*
+*.pem
+**/*.pem
+**/*.key
+**/*.dump
+**/*.log
 **/node_modules
 **/dist
 **/.angular

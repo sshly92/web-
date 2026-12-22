@@ -1,9 +1,10 @@
 import { Ajv } from 'ajv';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { consumeAiQuota, loadSessionFor, refreshSessionTimeout } from '../access.ts';
 import { asIso, first, isUniqueViolation, now } from '../db.ts';
-import { DIMENSIONS, MAX_BACKGROUND_CHARS, type Difficulty, type Evaluation, type Scene, type Session, type SessionAction, type Turn } from '../domain.ts';
+import { revisionRequests, sessions } from '../db-schema.ts';
+import { DIMENSIONS, MAX_BACKGROUND_CHARS, type Difficulty, type Evaluation, type Scene, type Session, type SessionAction, type SessionMode, type Turn } from '../domain.ts';
 import { AppError, errors } from '../errors.ts';
 import { applyInterviewerTurn, checkAdvance, decideNext, questionIndexFor, sessionDeadline, transitionSession } from '../interview/state.ts';
 import {
@@ -31,6 +32,8 @@ interface CreateBody {
   materialId?: string;
   bankId?: string;
   assignmentId?: string;
+  reviewNoteId?: string;
+  revisionRequestId?: string;
 }
 
 const publicSession = ({ userId: _userId, material: _material, version: _version, questionPlan, ...s }: Session) => ({
@@ -68,9 +71,78 @@ export async function sessionRoutes(app: FastifyInstance) {
   app.post<{ Body: CreateBody }>('/', { schema: { body: createSessionBody } }, async (request, reply) => {
     const user = request.currentUser;
     const id = crypto.randomUUID();
-    let config: Pick<Session, 'scene' | 'position' | 'difficulty' | 'questionCount' | 'bankId' | 'assignmentId'>;
+    let config: Pick<Session, 'scene' | 'position' | 'difficulty' | 'questionCount' | 'bankId' | 'assignmentId' | 'mode' | 'sourceNoteId'>;
+    let replayPrompt: string | null = null;
+    let inheritedMaterial: string | null = null;
 
-    if (request.body.assignmentId) {
+    const sourceCount = [request.body.assignmentId, request.body.reviewNoteId, request.body.revisionRequestId].filter(Boolean).length;
+    if (sourceCount > 1) {
+      throw errors.badRequest('SESSION_SOURCE_CONFLICT', '训练任务、复盘笔记与复练任务不能同时指定');
+    }
+
+    let revisionRequestIdToLink: string | null = null;
+    if (request.body.revisionRequestId) {
+      const rev = await first<{
+        id: string;
+        student_id: string;
+        assignment_id: string | null;
+        status: string;
+        camp_id: string;
+      }>(
+        app.db,
+        sql`SELECT id, student_id, assignment_id, status, camp_id FROM revision_requests WHERE id = ${request.body.revisionRequestId}`,
+      );
+      if (!rev) throw errors.notFound('复练任务');
+      if (rev.student_id !== user.id) throw errors.forbidden('只能开始指派给自己的复练任务');
+      if (rev.status !== 'awaiting_revision') throw errors.conflict('REVISION_ALREADY_SUBMITTED', '这项复练任务已完成');
+      if (!rev.assignment_id) throw errors.conflict('ASSIGNMENT_REMOVED', '原训练任务已删除，无法重新发起');
+      const a = await findAssignment(app, rev.assignment_id);
+      if (!a) throw errors.conflict('ASSIGNMENT_REMOVED', '原训练任务已删除，无法重新发起');
+      const member = await first(app.db, sql`SELECT 1 FROM camp_members WHERE camp_id = ${a.camp_id} AND user_id = ${user.id}`);
+      if (!member) throw errors.forbidden('你已不在该训练营中，无法发起复练');
+      revisionRequestIdToLink = rev.id;
+      config = {
+        scene: a.scene as Scene,
+        position: a.position as string,
+        difficulty: a.difficulty as Difficulty,
+        questionCount: a.question_count as number,
+        bankId: (a.bank_id as string | null) ?? null,
+        assignmentId: a.id as string,
+        mode: 'full',
+        sourceNoteId: null,
+      };
+    } else if (request.body.reviewNoteId) {
+      const noteRow = await first<{
+        id: string;
+        user_id: string;
+        scene: Scene;
+        position: string;
+        difficulty: Difficulty;
+        material: string | null;
+        question_content: string;
+      }>(
+        app.db,
+        sql`SELECT n.id, n.user_id, s.scene, s.position, s.difficulty, s.material, t.content AS question_content
+          FROM review_notes n
+          JOIN interview_sessions s ON s.id = n.session_id
+          JOIN turns t ON t.id = n.question_turn_id
+          WHERE n.id = ${request.body.reviewNoteId}`,
+      );
+      if (!noteRow) throw errors.notFound('复盘笔记');
+      if (noteRow.user_id !== user.id) throw errors.forbidden('只能重练自己收藏的复盘笔记');
+      replayPrompt = noteRow.question_content;
+      inheritedMaterial = noteRow.material;
+      config = {
+        scene: noteRow.scene,
+        position: noteRow.position,
+        difficulty: noteRow.difficulty,
+        questionCount: 1,
+        bankId: null,
+        assignmentId: null,
+        mode: 'replay',
+        sourceNoteId: noteRow.id,
+      };
+    } else if (request.body.assignmentId) {
       const a = await findAssignment(app, request.body.assignmentId);
       if (!a) throw errors.notFound('训练任务');
       const member = await first(app.db, sql`SELECT 1 FROM camp_members WHERE camp_id = ${a.camp_id} AND user_id = ${user.id}`);
@@ -82,6 +154,8 @@ export async function sessionRoutes(app: FastifyInstance) {
         questionCount: a.question_count as number,
         bankId: (a.bank_id as string | null) ?? null,
         assignmentId: a.id as string,
+        mode: 'full',
+        sourceNoteId: null,
       };
     } else {
       const b = request.body as Required<Pick<CreateBody, 'scene' | 'position' | 'difficulty' | 'questionCount'>> & CreateBody;
@@ -90,7 +164,16 @@ export async function sessionRoutes(app: FastifyInstance) {
         if (!bank) throw errors.notFound('题库');
         if (!canUseBank(bank, user)) throw errors.forbidden('这个题库没有公开');
       }
-      config = { scene: b.scene, position: b.position.trim(), difficulty: b.difficulty, questionCount: b.questionCount, bankId: b.bankId ?? null, assignmentId: null };
+      config = {
+        scene: b.scene,
+        position: b.position.trim(),
+        difficulty: b.difficulty,
+        questionCount: b.questionCount,
+        bankId: b.bankId ?? null,
+        assignmentId: null,
+        mode: 'full',
+        sourceNoteId: null,
+      };
     }
 
     const { material, materialId } = request.body;
@@ -105,11 +188,19 @@ export async function sessionRoutes(app: FastifyInstance) {
       id,
       userId: user.id,
       ...config,
-      material: savedMaterial ? [...savedMaterial.extractedText].slice(0, MAX_BACKGROUND_CHARS).join('') : material?.trim() || null,
+      material: savedMaterial
+        ? [...savedMaterial.extractedText].slice(0, MAX_BACKGROUND_CHARS).join('')
+        : material !== undefined
+          ? material.trim() || null
+          : inheritedMaterial,
       status: 'in_progress',
       currentQuestion: 0,
       followupsOnCurrent: 0,
-      questionPlan: config.bankId ? await planFromBank(config.bankId, config.questionCount, id, config.difficulty) : [],
+      questionPlan: replayPrompt
+        ? [replayPrompt]
+        : config.bankId
+          ? await planFromBank(config.bankId, config.questionCount, id, config.difficulty)
+          : [],
       version: 0,
       createdAt,
       deadlineAt: sessionDeadline(createdAt, app.settings.sessionTimeoutMinutes),
@@ -119,7 +210,33 @@ export async function sessionRoutes(app: FastifyInstance) {
     };
     try {
       await app.repo.expireSessions(user.id);
-      await app.repo.insertSession(session);
+      if (revisionRequestIdToLink) {
+        await app.db.transaction(async (tx) => {
+          const locked = await first<{ status: string; revision_session_id: string | null }>(
+            tx,
+            sql`SELECT status, revision_session_id FROM revision_requests WHERE id = ${revisionRequestIdToLink} FOR UPDATE`,
+          );
+          if (!locked || locked.status !== 'awaiting_revision') {
+            throw errors.conflict('REVISION_ALREADY_SUBMITTED', '这项复练任务已完成');
+          }
+          if (locked.revision_session_id) {
+            const prior = await first<{ status: string }>(
+              tx,
+              sql`SELECT status FROM interview_sessions WHERE id = ${locked.revision_session_id}`,
+            );
+            if (prior && prior.status !== 'cancelled') {
+              throw errors.conflict('REVISION_IN_PROGRESS', '你已开启了这项复练任务，请先继续或放弃已有复练场次');
+            }
+          }
+          await tx.insert(sessions).values(session);
+          await tx
+            .update(revisionRequests)
+            .set({ revisionSessionId: session.id })
+            .where(eq(revisionRequests.id, revisionRequestIdToLink));
+        });
+      } else {
+        await app.repo.insertSession(session);
+      }
     } catch (err) {
       if (isUniqueViolation(err, 'idx_one_active_session'))
         throw errors.conflict('SESSION_ALREADY_IN_PROGRESS', '你还有一场进行中的面试，请先结束或放弃它');
@@ -128,13 +245,18 @@ export async function sessionRoutes(app: FastifyInstance) {
     return reply.status(201).header('Location', `/api/sessions/${session.id}`).send(publicSession(session));
   });
 
-  app.get<{ Querystring: { status?: string; page: number; pageSize: number } }>(
+  app.get<{ Querystring: { status?: string; scene?: Scene; mode?: SessionMode; page: number; pageSize: number } }>(
     '/',
     { schema: { querystring: listQuery } },
     async (request) => {
-      const { status, page, pageSize } = request.query;
+      const { status, scene, mode, page, pageSize } = request.query;
       await app.repo.expireSessions(request.currentUser.id);
-      const { rows, total } = await app.repo.listSessions(request.currentUser.id, status, pageSize, (page - 1) * pageSize);
+      const { rows, total } = await app.repo.listSessions(
+        request.currentUser.id,
+        { status, scene, mode },
+        pageSize,
+        (page - 1) * pageSize,
+      );
       const items = rows.map((r) => ({
         id: r.id,
         scene: r.scene,
@@ -142,6 +264,8 @@ export async function sessionRoutes(app: FastifyInstance) {
         difficulty: r.difficulty,
         questionCount: r.question_count,
         status: r.status,
+        mode: r.mode,
+        sourceNoteId: r.source_note_id ?? null,
         assignmentTitle: r.assignment_title ?? null,
         createdAt: asIso(r.created_at),
         endedAt: r.ended_at ? asIso(r.ended_at) : null,
@@ -198,7 +322,13 @@ export async function sessionRoutes(app: FastifyInstance) {
         const answer = request.body?.answer;
         const check = checkAdvance(turns, answer);
         if (!check.ok) throw check.code === 'INTERVIEW_FINISHED' ? errors.conflict(check.code, check.message) : errors.badRequest(check.code, check.message);
-        await consumeAiQuota(app, session.userId);
+        const upcomingLastAnswer = check.needsAnswer ? answer!.trim() : turns.at(-1)?.kind === 'answer' ? turns.at(-1)!.content : undefined;
+        const kind = decideNext(session, upcomingLastAnswer);
+        const questionIndex = questionIndexFor(session, kind);
+        const presetQuestion = kind === 'question' ? session.questionPlan[questionIndex - 1] : undefined;
+        const verbatimReplayOpener = session.mode === 'replay' && kind === 'question' && questionIndex === 1 && !!presetQuestion;
+
+        if (!verbatimReplayOpener) await consumeAiQuota(app, session.userId);
         sse = openSse(reply);
         if (check.needsAnswer) {
           const answerTurn: Turn = {
@@ -213,16 +343,17 @@ export async function sessionRoutes(app: FastifyInstance) {
           turns.push(answerTurn);
           sse.send('answer', { turn: answerTurn });
         }
-        const lastAnswer = turns.at(-1)?.kind === 'answer' ? turns.at(-1)!.content : undefined;
-        const kind = decideNext(session, lastAnswer);
-        const questionIndex = questionIndexFor(session, kind);
-        const presetQuestion = kind === 'question' ? session.questionPlan[questionIndex - 1] : undefined;
         sse.send('meta', { kind, questionIndex, questionCount: session.questionCount });
 
         let content = '';
-        for await (const delta of app.ai.streamInterviewer({ session, turns, kind, questionIndex, presetQuestion, signal: sse.signal })) {
-          content += delta;
-          sse.send('delta', { text: delta });
+        if (verbatimReplayOpener) {
+          content = presetQuestion!;
+          sse.send('delta', { text: content });
+        } else {
+          for await (const delta of app.ai.streamInterviewer({ session, turns, kind, questionIndex, presetQuestion, signal: sse.signal })) {
+            content += delta;
+            sse.send('delta', { text: delta });
+          }
         }
         if (sse.signal.aborted) return;
         if (!content.trim()) throw errors.upstream('AI 没有返回内容，请重试');

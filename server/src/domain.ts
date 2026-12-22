@@ -2,9 +2,17 @@ export type Scene = 'tech' | 'hr' | 'defense';
 export type MaterialType = 'resume' | 'readme';
 export const MAX_BACKGROUND_CHARS = 6000;
 export const MAX_ANSWER_CHARS = 4000;
+export const MAX_REVIEW_NOTE_CHARS = 2000;
+export const REVIEW_NOTE_STATUSES = ['pending', 'mastered'] as const;
+export type ReviewNoteStatus = (typeof REVIEW_NOTE_STATUSES)[number];
+export const REVISION_STATUSES = ['awaiting_revision', 'submitted', 'reviewed'] as const;
+export type RevisionStatus = (typeof REVISION_STATUSES)[number];
+export const MAX_REVISION_INSTRUCTION_CHARS = 500;
 export type Difficulty = 'junior' | 'middle' | 'senior';
 export const SESSION_STATUSES = ['in_progress', 'paused', 'evaluating', 'completed', 'cancelled'] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
+export const SESSION_MODES = ['full', 'replay'] as const;
+export type SessionMode = (typeof SESSION_MODES)[number];
 export const SESSION_ACTIONS = ['pause', 'resume', 'finish', 'cancel'] as const;
 export type SessionAction = (typeof SESSION_ACTIONS)[number];
 export const DEFAULT_SESSION_TIMEOUT_MINUTES = 60;
@@ -37,6 +45,8 @@ export interface Session {
   followupsOnCurrent: number;
   bankId: string | null;
   assignmentId: string | null;
+  mode: SessionMode;
+  sourceNoteId: string | null;
   /** 从题库抽出的主问题，按顺序使用；不足的部分由 AI 生成 */
   questionPlan: string[];
   version: number;

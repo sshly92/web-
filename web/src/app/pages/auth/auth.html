@@ -19,9 +19,9 @@
     <h1 class="serif">{{ isRegister() ? '创建账号' : '登录' }}</h1>
     <p class="sub">
       @if (isRegister()) {
-        已有账号？<a routerLink="/login">直接登录</a>
+        已有账号？<a routerLink="/login" [queryParams]="{ redirect: redirect() }">直接登录</a>
       } @else {
-        还没有账号？<a routerLink="/register">免费注册</a>
+        还没有账号？<a routerLink="/register" [queryParams]="{ redirect: redirect() }">免费注册</a>
       }
     </p>
 

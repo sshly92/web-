@@ -36,6 +36,28 @@
     }
   </section>
 
+  <section class="section" aria-labelledby="trend-title">
+    <div class="section-head">
+      <h2 id="trend-title">近 14 天 AI 调用趋势</h2>
+      <span class="section-note">合计 {{ totalTrendCalls() }} 次</span>
+    </div>
+    <div class="trend-grid" role="img" [attr.aria-label]="'近 14 天共调用 AI ' + totalTrendCalls() + ' 次'">
+      @for (pt of data.aiUsageTrend; track pt.day) {
+        <div
+          class="trend-col"
+          [class.peak]="pt.calls > 0 && pt.calls === maxTrendCalls()"
+          [title]="pt.day + '：' + pt.calls + ' 次调用，' + pt.activeUsers + ' 位活跃用户'"
+        >
+          <span class="trend-num">{{ pt.calls || '' }}</span>
+          <span class="trend-bar-wrap" aria-hidden="true">
+            <span class="trend-bar" [style.height.%]="pt.calls ? Math.max(8, (pt.calls / maxTrendCalls()) * 100) : 0"></span>
+          </span>
+          <span class="trend-day">{{ pt.day.slice(5) }}</span>
+        </div>
+      }
+    </div>
+  </section>
+
   <section class="section" aria-labelledby="reviews-title">
     <div class="section-head"><h2 id="reviews-title">题库审核</h2><span class="section-note">{{ data.pendingBanks.length }} 项待审核</span></div>
     <ul class="rows">
@@ -77,11 +99,15 @@
     @if (page.items.length) {
       <div class="table-wrap" tabindex="0" role="region" aria-label="用户列表">
         <table class="table">
-          <thead><tr><th scope="col">用户</th><th scope="col">角色</th><th scope="col">面试场次</th><th scope="col">今日 AI 调用</th></tr></thead>
+          <thead><tr><th scope="col">用户</th><th scope="col">角色</th><th scope="col">面试场次</th><th scope="col">今日 AI 调用</th><th scope="col">状态</th></tr></thead>
           <tbody>
             @for (user of page.items; track user.id) {
               <tr>
-                <td><strong>{{ user.nickname }}</strong><br /><span class="meta">{{ user.email }}</span></td>
+                <td>
+                  <strong>{{ user.nickname }}</strong>
+                  @if (user.bannedAt) { <span class="ban-tag">已封禁</span> }
+                  <br /><span class="meta">{{ user.email }}@if (user.banReason) { · {{ user.banReason }}}</span>
+                </td>
                 <td>
                   @if (user.id === auth.user()?.id) { {{ labels[user.role] }}（当前账号） }
                   @else {
@@ -94,6 +120,15 @@
                   }
                 </td>
                 <td>{{ user.sessionCount }}</td><td>{{ user.aiCallsToday }}</td>
+                <td>
+                  @if (user.id === auth.user()?.id) {
+                    <span class="meta">正常</span>
+                  } @else {
+                    <button type="button" class="btn btn-quiet btn-sm nowrap" [disabled]="busy() || users.isLoading()" (click)="toggleBan(user)">
+                      {{ user.bannedAt ? '解封' : '封禁' }}
+                    </button>
+                  }
+                </td>
               </tr>
             }
           </tbody>

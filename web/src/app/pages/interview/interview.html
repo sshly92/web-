@@ -119,14 +119,35 @@
             id="answer"
             rows="4"
             [value]="draft()"
-            (input)="draft.set($any($event.target).value)"
+            (input)="updateDraft($any($event.target).value)"
             (keydown)="onKeydown($event)"
             [disabled]="!awaitingAnswer()"
             [placeholder]="awaitingAnswer() ? '先给结论，再展开细节。按 Ctrl + Enter 提交' : '等面试官说完…'"
           ></textarea>
+          @if (voiceInterim()) {
+            <p class="voice-interim" aria-live="polite">正在识别：{{ voiceInterim() }}</p>
+          }
           <div class="composer-foot">
-            <span class="count" [class.over]="answerLength() > maxAnswer">{{ answerLength() }} / {{ maxAnswer }}</span>
-            <button class="btn" type="submit" [disabled]="!canSubmit()">提交回答</button>
+            <div class="composer-meta">
+              <span class="count" [class.over]="answerLength() > maxAnswer">{{ answerLength() }} / {{ maxAnswer }}</span>
+              @if (draftRestored()) {
+                <span class="draft-tag">已恢复本地草稿</span>
+              }
+            </div>
+            <div class="composer-actions">
+              @if (voiceSupported) {
+                <button
+                  type="button"
+                  class="btn btn-quiet"
+                  [class.voice-active]="listening()"
+                  [disabled]="!awaitingAnswer()"
+                  (click)="toggleVoice()"
+                >
+                  {{ listening() ? '停止语音输入' : '语音输入' }}
+                </button>
+              }
+              <button class="btn" type="submit" [disabled]="!canSubmit()">提交回答</button>
+            </div>
           </div>
         </form>
       }

@@ -4,7 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { BankService } from '../../core/api';
 import { toApiError } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
-import { DIFFICULTIES, REVIEW_LABEL, difficultyLabel, sceneLabel, type Difficulty, type Question } from '../../core/models';
+import { DIFFICULTIES, REVIEW_LABEL, difficultyLabel, sceneLabel, type Difficulty, type Question, type QuestionInput } from '../../core/models';
 import { BankForm } from './bank-form';
 
 const questionModel = (question?: Question) => ({
@@ -12,6 +12,52 @@ const questionModel = (question?: Question) => ({
   difficulty: question?.difficulty ?? ('middle' as Difficulty),
   keyPoints: question?.keyPoints.join('\n') ?? '',
 });
+
+const batchModel = () => ({
+  raw: '',
+  defaultDifficulty: 'middle' as Difficulty,
+});
+
+function parseBatchInput(raw: string, defaultDifficulty: Difficulty): { items?: QuestionInput[]; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { items: [] };
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (!Array.isArray(parsed)) return { error: 'JSON 导入必须是题目数组' };
+      const items: QuestionInput[] = [];
+      for (const entry of parsed) {
+        if (!entry || typeof entry !== 'object' || typeof entry.content !== 'string') {
+          return { error: 'JSON 中每项必须包含字符串类型的 content 字段' };
+        }
+        const content = entry.content.trim();
+        if (content.length < 4 || [...content].length > 300) return { error: `题干长度需在 4 到 300 字之间：「${content.slice(0, 20)}」` };
+        const diff: Difficulty = entry.difficulty === 'junior' || entry.difficulty === 'middle' || entry.difficulty === 'senior'
+          ? entry.difficulty
+          : defaultDifficulty;
+        const keyPoints = Array.isArray(entry.keyPoints)
+          ? entry.keyPoints.filter((x: unknown): x is string => typeof x === 'string').map((x: string) => x.trim()).filter(Boolean).slice(0, 8)
+          : [];
+        items.push({ content, difficulty: diff, keyPoints });
+      }
+      return { items };
+    } catch {
+      return { error: 'JSON 格式解析失败，请检查引号和逗号' };
+    }
+  }
+  const items: QuestionInput[] = [];
+  for (const line of trimmed.split('\n')) {
+    const cleaned = line.trim().replace(/^(\d+[.、)）]|[-*•])\s*/, '');
+    if (!cleaned) continue;
+    const [head, ...rest] = cleaned.split('|').map((part) => part.trim()).filter(Boolean);
+    if (!head || head.length < 4 || [...head].length > 300) {
+      return { error: `题干长度需在 4 到 300 字之间：「${cleaned.slice(0, 20)}」` };
+    }
+    const keyPoints = rest.slice(0, 8).map((p) => [...p].slice(0, 60).join(''));
+    items.push({ content: head, difficulty: defaultDifficulty, keyPoints });
+  }
+  return { items };
+}
 
 @Component({
   selector: 'mm-bank-detail',
@@ -38,6 +84,7 @@ export class BankDetailPage {
   protected readonly bank = resource({ params: this.id, loader: ({ params }) => this.api.get(params) });
   protected readonly canEdit = computed(() => this.bank.hasValue() && (this.bank.value().isMine || this.auth.isAdmin()));
   protected readonly editingBank = signal(false);
+  protected readonly importingBatch = signal(false);
   protected readonly questionEditor = signal<{ bankId: string; questionId?: string } | null>(null);
   protected readonly deleting = signal(false);
   protected readonly error = signal('');
@@ -79,8 +126,58 @@ export class BankDetailPage {
     },
   });
 
+  private readonly batchState = signal(batchModel());
+  protected readonly batchPreview = computed(() => parseBatchInput(this.batchState().raw, this.batchState().defaultDifficulty));
+  protected readonly batchForm = form(this.batchState, (path) => {
+    required(path.raw, { message: '请粘贴要导入的题目' });
+    maxLength(path.raw, 20000, { message: '单次粘贴不超过 20000 个字符' });
+  }, {
+    submission: {
+      action: async (fields) => {
+        const val = fields().value();
+        const parsed = parseBatchInput(val.raw, val.defaultDifficulty);
+        if (parsed.error) return { kind: 'parse', message: parsed.error, fieldTree: fields.raw };
+        if (!parsed.items?.length) return { kind: 'empty', message: '没有解析到有效题目', fieldTree: fields.raw };
+        if (parsed.items.length > 50) return { kind: 'limit', message: '单次最多导入 50 道题', fieldTree: fields.raw };
+        this.error.set('');
+        try {
+          const res = await this.api.addQuestionsBatch(this.id(), parsed.items);
+          fields().reset(batchModel());
+          this.importingBatch.set(false);
+          this.refresh(`已批量导入 ${res.added} 道题目`);
+        } catch (error) {
+          this.error.set(this.errorMessage(error));
+        }
+        return undefined;
+      },
+    },
+  });
+
+  protected openBatchImport() {
+    this.editingBank.set(false);
+    this.questionEditor.set(null);
+    this.error.set('');
+    this.notice.set('');
+    this.batchForm().reset(batchModel());
+    this.importingBatch.set(true);
+  }
+
+  protected exportJson() {
+    if (!this.bank.hasValue()) return;
+    const detail = this.bank.value();
+    const payload = detail.questions.map((q) => ({ content: q.content, difficulty: q.difficulty, keyPoints: q.keyPoints }));
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mockmate-bank-${detail.id.slice(0, 8)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   protected editQuestion(question?: Question) {
     this.editingBank.set(false);
+    this.importingBatch.set(false);
     this.error.set('');
     this.notice.set('');
     this.fields().reset(questionModel(question));

@@ -1,0 +1,82 @@
+<header class="page practice-header">
+  <mm-wordmark />
+  <nav aria-label="复盘导航">
+    <a routerLink="/app/notes">复盘本</a>
+    @if (data.hasValue()) {
+      <a class="btn btn-ghost" [routerLink]="['/app/report', sessionId()]">返回原报告</a>
+    } @else {
+      <a class="btn btn-ghost" routerLink="/app">返回练习台</a>
+    }
+  </nav>
+</header>
+<main class="page practice">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">原题口述重练</h1>
+      @if (data.hasValue()) {
+        <p class="page-lead">{{ data.value().session.position }} · {{ sceneLabel(data.value().session.scene) }}</p>
+      }
+    </div>
+    @if (data.hasValue() && current()) {
+      <div class="pickers">
+        @if (data.value().questions.length > 1) {
+          <select class="input" #picker aria-label="切换原题" [disabled]="busy()" (change)="choose(picker.selectedIndex)">
+            @for (item of data.value().questions; track item.questionIndex) {
+              <option [value]="item.questionIndex" [selected]="current() === item">第 {{ item.questionIndex }} 题（{{ item.score }} 分）</option>
+            }
+          </select>
+        }
+        <select class="input mobile-focus" #dimension aria-label="选择练习重点" [disabled]="busy()"
+          (change)="focus.set(data.value().dimensions[dimension.selectedIndex])">
+          @for (dim of data.value().dimensions; track dim.key) {
+            <option [value]="dim.key" [selected]="focus() === dim">{{ dim.label }} {{ dim.score }}</option>
+          }
+        </select>
+      </div>
+    }
+  </div>
+  @if (data.isLoading()) {
+    <p class="loading-skeleton" role="status">正在读取原题和面试记录…</p>
+  } @else if (data.error()) {
+    <div class="banner" role="alert">
+      {{ errorMessage(data.error()) }}
+      <button type="button" class="btn btn-quiet" (click)="data.reload()">重试</button>
+    </div>
+  } @else if (data.hasValue() && current() && exercise() && focus()) {
+    @let d = data.value();
+    @let q = current()!;
+    @let goal = focus()!;
+    <div class="studio">
+      <div class="main-column">
+        <p class="cue" aria-live="polite"><strong>{{ goal.label }}</strong>{{ goal.cue }}</p>
+        <mm-practice-round [exercise]="exercise()!" [rubric]="goal" [compare]="true" [(busy)]="busy"
+          [hasNext]="d.questions.length > 1" (next)="next()">
+          <span beforeAnswer>{{ q.followups ? '原场追问 ' + q.followups + ' 次' : '原场无追问' }}</span>
+          <div reviewIntro class="feedback">
+            <h3>原题点评 <span>原得分 {{ q.score }} 分</span></h3>
+            <p>{{ q.comment }}</p>
+            <p>本次自评重点为「{{ goal.label }}」。切换重点会更新清单，录音会保留。</p>
+          </div>
+          <mm-practice-note afterReview [sessionId]="sessionId()" [questionIndex]="q.questionIndex" />
+        </mm-practice-round>
+      </div>
+      <aside>
+        <fieldset [disabled]="busy()">
+          <legend>选择练习重点</legend>
+          <p>按整场报告选出最低分项，你也可以自己选。</p>
+          @for (dim of d.dimensions; track dim.key) {
+            <label [class.selected]="dim === goal">
+              <input type="radio" name="focus" [checked]="dim === goal" (change)="focus.set(dim)" />
+              <span>{{ dim.label }}</span>
+              @if (d.weakest === dim) { <small>建议</small> }
+              <strong>{{ dim.score }}</strong>
+            </label>
+          }
+        </fieldset>
+        <p class="about">按原场次的提问顺序练习，答完可逐轮对照原回答。录音不上传，不扣 AI 额度，不改变原成绩。</p>
+      </aside>
+    </div>
+  } @else {
+    <p class="empty-note" role="status">这道题没有可重练的记录。请从原报告选择其他题目。</p>
+  }
+</main>

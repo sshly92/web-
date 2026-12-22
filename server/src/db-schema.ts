@@ -1,16 +1,19 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core';
-import { SESSION_STATUSES, type Report } from './domain.ts';
+import { type AnyPgColumn, boolean, check, date, foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core';
+import { REVIEW_NOTE_STATUSES, REVISION_STATUSES, SESSION_MODES, SESSION_STATUSES, type Report } from './domain.ts';
 
 export const userRole = pgEnum('user_role', ['student', 'coach', 'admin']);
 export const interviewScene = pgEnum('interview_scene', ['tech', 'hr', 'defense']);
 export const interviewDifficulty = pgEnum('interview_difficulty', ['junior', 'middle', 'senior']);
 export const sessionStatus = pgEnum('session_status', SESSION_STATUSES);
+export const sessionMode = pgEnum('session_mode', SESSION_MODES);
 export const turnRole = pgEnum('turn_role', ['interviewer', 'candidate']);
 export const turnKind = pgEnum('turn_kind', ['question', 'followup', 'closing', 'answer']);
 export const materialType = pgEnum('material_type', ['resume', 'readme']);
 export const bankVisibility = pgEnum('bank_visibility', ['private', 'public']);
 export const bankReview = pgEnum('bank_review', ['none', 'pending', 'approved', 'rejected']);
+export const reviewNoteStatus = pgEnum('review_note_status', REVIEW_NOTE_STATUSES);
+export const revisionStatus = pgEnum('revision_status', REVISION_STATUSES);
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, mode: 'string' });
 
@@ -21,6 +24,8 @@ export const users = pgTable('users', {
   passwordHash: text('password_hash').notNull(),
   role: userRole('role').notNull().default('student'),
   targetPosition: text('target_position'),
+  bannedAt: instant('banned_at'),
+  banReason: text('ban_reason'),
   createdAt: instant('created_at').notNull(),
 });
 
@@ -96,6 +101,8 @@ export const sessions = pgTable('interview_sessions', {
   followupsOnCurrent: integer('followups_on_current').notNull().default(0),
   bankId: text('bank_id').references(() => banks.id, { onDelete: 'set null' }),
   assignmentId: text('assignment_id').references(() => assignments.id, { onDelete: 'set null' }),
+  mode: sessionMode('mode').notNull().default('full'),
+  sourceNoteId: text('source_note_id'),
   questionPlan: jsonb('question_plan').$type<string[]>().notNull().default([]),
   version: integer('version').notNull().default(0),
   processingUntil: instant('processing_until'),
@@ -107,13 +114,15 @@ export const sessions = pgTable('interview_sessions', {
 }, (table) => [
   index('idx_sessions_user').on(table.userId, table.createdAt.desc()),
   index('idx_sessions_assignment').on(table.assignmentId),
+  index('idx_sessions_source_note').on(table.userId, table.sourceNoteId),
+  foreignKey({ columns: [table.sourceNoteId], foreignColumns: [reviewNotes.id], name: 'interview_sessions_source_note_id_fk' }).onDelete('set null'),
   uniqueIndex('idx_one_active_session').on(table.userId).where(sql`${table.status} = 'in_progress'`),
   check('valid_session_pause_metadata', sql`(${table.status}::text = 'paused') = (${table.pausedAt} IS NOT NULL)`),
 ]);
 
 export const turns = pgTable('turns', {
   id: integer('id').primaryKey().generatedByDefaultAsIdentity(),
-  sessionId: text('session_id').notNull().references(() => sessions.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id').notNull().references((): AnyPgColumn => sessions.id, { onDelete: 'cascade' }),
   seq: integer('seq').notNull(),
   role: turnRole('role').notNull(),
   kind: turnKind('kind').notNull(),
@@ -156,4 +165,39 @@ export const platformSettings = pgTable('platform_settings', {
 }, (table) => [
   check('singleton_platform_settings', sql`${table.id} = 1`),
   check('valid_daily_quota', sql`${table.aiDailyQuota} BETWEEN 0 AND 1000000`),
+]);
+
+export const reviewNotes = pgTable('review_notes', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id').notNull().references((): AnyPgColumn => sessions.id, { onDelete: 'cascade' }),
+  questionTurnId: integer('question_turn_id').notNull().references(() => turns.id, { onDelete: 'cascade' }),
+  questionIndex: integer('question_index').notNull(),
+  note: text('note').notNull().default(''),
+  status: reviewNoteStatus('status').notNull().default('pending'),
+  createdAt: instant('created_at').notNull(),
+  updatedAt: instant('updated_at').notNull(),
+}, (table) => [
+  unique('uq_review_notes_owner_turn').on(table.userId, table.questionTurnId),
+  index('idx_review_notes_owner_updated').on(table.userId, table.updatedAt.desc(), table.id.desc()),
+  index('idx_review_notes_session').on(table.userId, table.sessionId),
+]);
+
+export const revisionRequests = pgTable('revision_requests', {
+  id: text('id').primaryKey(),
+  campId: text('camp_id').notNull().references(() => camps.id, { onDelete: 'cascade' }),
+  assignmentId: text('assignment_id').references(() => assignments.id, { onDelete: 'set null' }),
+  sourceSessionId: text('source_session_id').notNull().references((): AnyPgColumn => sessions.id, { onDelete: 'cascade' }),
+  studentId: text('student_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  coachId: text('coach_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  instruction: text('instruction').notNull(),
+  status: revisionStatus('status').notNull().default('awaiting_revision'),
+  revisionSessionId: text('revision_session_id').references((): AnyPgColumn => sessions.id, { onDelete: 'set null' }),
+  createdAt: instant('created_at').notNull(),
+  submittedAt: instant('submitted_at'),
+  reviewedAt: instant('reviewed_at'),
+}, (table) => [
+  unique('uq_revision_source_session').on(table.sourceSessionId),
+  index('idx_revision_student_status').on(table.studentId, table.status, table.createdAt.desc()),
+  index('idx_revision_camp').on(table.campId, table.createdAt.desc()),
 ]);

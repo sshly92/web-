@@ -1,6 +1,7 @@
 export type Scene = 'tech' | 'hr' | 'defense';
 export type Difficulty = 'junior' | 'middle' | 'senior';
 export type SessionStatus = 'in_progress' | 'paused' | 'evaluating' | 'completed' | 'cancelled';
+export type SessionMode = 'full' | 'replay';
 export type TurnKind = 'question' | 'followup' | 'closing' | 'answer';
 export type Role = 'student' | 'coach' | 'admin';
 export type MaterialType = 'resume' | 'readme';
@@ -16,6 +17,66 @@ export interface MaterialSummary {
 
 export interface MaterialDetail extends MaterialSummary {
   extractedText: string;
+}
+
+/* 复盘笔记 */
+export type ReviewNoteStatus = 'pending' | 'mastered';
+
+export interface ReviewNote {
+  id: string;
+  sessionId: string;
+  questionTurnId: number;
+  questionIndex: number;
+  note: string;
+  status: ReviewNoteStatus;
+  createdAt: string;
+  updatedAt: string;
+  scene: Scene;
+  position: string;
+  difficulty: Difficulty;
+  sessionCreatedAt: string;
+  question: string;
+  answers: string[];
+  followups: number;
+  followUpQuestions: string[];
+  score: number | null;
+  comment: string;
+  highlights: string[];
+  replayCount: number;
+  latestReplaySessionId: string | null;
+  latestReplayScore: number | null;
+}
+
+export interface ReviewNotesPage extends Page<ReviewNote> {
+  counts: { total: number; pending: number; mastered: number };
+}
+
+/* 教练复练任务 */
+export type RevisionStatus = 'awaiting_revision' | 'submitted' | 'reviewed';
+
+export interface RevisionRequest {
+  id: string;
+  campId: string;
+  campName: string;
+  assignmentId: string | null;
+  assignmentTitle: string | null;
+  sourceSessionId: string;
+  studentId: string;
+  studentNickname: string;
+  coachId: string;
+  coachNickname: string;
+  instruction: string;
+  status: RevisionStatus;
+  revisionSessionId: string | null;
+  revisionSessionStatus: string | null;
+  sourceScore: number | null;
+  revisionScore: number | null;
+  scene: Scene;
+  position: string;
+  difficulty: Difficulty;
+  createdAt: string;
+  submittedAt: string | null;
+  reviewedAt: string | null;
 }
 
 export interface User {
@@ -47,6 +108,8 @@ export interface Session {
   followupsOnCurrent: number;
   bankId: string | null;
   assignmentId: string | null;
+  mode: SessionMode;
+  sourceNoteId: string | null;
   plannedQuestions: number;
   deadlineAt: string;
   pausedAt: string | null;
@@ -69,6 +132,8 @@ export interface SessionListItem {
   difficulty: Difficulty;
   questionCount: number;
   status: SessionStatus;
+  mode: SessionMode;
+  sourceNoteId: string | null;
   assignmentTitle: string | null;
   createdAt: string;
   endedAt: string | null;
@@ -91,6 +156,8 @@ export interface CreateSessionRequest {
   materialId?: string;
   bankId?: string;
   assignmentId?: string;
+  reviewNoteId?: string;
+  revisionRequestId?: string;
 }
 
 export interface Report {
@@ -105,6 +172,22 @@ export interface Report {
   coachCommentedAt: string | null;
 }
 
+export interface StatsComparisonEntry {
+  sessionId: string;
+  date: string;
+  totalScore: number;
+  position: string;
+  scene: Scene;
+  difficulty: Difficulty;
+}
+
+export interface StatsComparison {
+  previous: StatsComparisonEntry;
+  latest: StatsComparisonEntry;
+  totalDelta: number;
+  dimensions: { key: string; label: string; previous: number; latest: number; delta: number }[];
+}
+
 export interface Stats {
   aiQuota: { limit: number; used: number; remaining: number; resetsAt: string };
   completed: number;
@@ -112,6 +195,7 @@ export interface Stats {
   bestScore: number | null;
   trend: { sessionId: string; date: string; score: number; position: string }[];
   dimensions: { key: string; label: string; average: number | null }[];
+  comparison: StatsComparison | null;
 }
 
 /* 题库 */
@@ -231,6 +315,12 @@ export interface CampSession {
 }
 
 /* 管理 */
+export interface AiUsageTrendPoint {
+  day: string;
+  calls: number;
+  activeUsers: number;
+}
+
 export interface AdminOverview {
   users: { total: number; student: number; coach: number; admin: number };
   sessions: { total: number; completed: number; today: number };
@@ -238,10 +328,13 @@ export interface AdminOverview {
   aiCallsToday: number;
   aiDailyQuota: number;
   aiProvider: string;
+  aiUsageTrend: AiUsageTrendPoint[];
   pendingBanks: Bank[];
 }
 
 export interface AdminUser extends User {
+  bannedAt: string | null;
+  banReason: string | null;
   sessionCount: number;
   aiCallsToday: number;
 }
@@ -286,4 +379,15 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   evaluating: '待评分',
   completed: '已完成',
   cancelled: '已放弃',
+};
+
+export const REVIEW_NOTE_STATUS_LABEL: Record<ReviewNoteStatus, string> = {
+  pending: '待复盘',
+  mastered: '已掌握',
+};
+
+export const REVISION_STATUS_LABEL: Record<RevisionStatus, string> = {
+  awaiting_revision: '待复练',
+  submitted: '已提交复练',
+  reviewed: '已复核',
 };

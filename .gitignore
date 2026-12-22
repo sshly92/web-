@@ -1,8 +1,12 @@
 node_modules/
 dist/
 .angular/
+.vs/
 server/data/
 .env
+.env.*
+!.env.example
+deploy/__pycache__/
 *.log
 web/playwright-report/
 web/test-results/

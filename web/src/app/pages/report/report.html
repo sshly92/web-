@@ -1,5 +1,7 @@
 @if (camp(); as campId) {
   <a class="back no-print" [routerLink]="['/app/camps', campId]">返回训练营</a>
+} @else if (data.hasValue() && data.value().session.mode === 'replay') {
+  <a class="back no-print" routerLink="/app/notes">返回复盘本</a>
 } @else {
   <a class="back no-print" routerLink="/app">练习台</a>
 }
@@ -18,6 +20,7 @@
   <header class="head">
     <h1 class="serif">{{ d.session.position }}</h1>
     <p class="meta">
+      @if (d.session.mode === 'replay') { <span class="note-pill">单题重练</span> }
       @if (d.session.access !== 'owner' && d.session.ownerNickname) { {{ d.session.ownerNickname }}， }
       {{ sceneLabel(d.session.scene) }}，{{ difficultyLabel(d.session.difficulty) }}，<time [attr.datetime]="d.report.createdAt">{{ d.report.createdAt | date: 'yyyy年M月d日 HH:mm' }}</time>
     </p>
@@ -38,7 +41,7 @@
         <h2 id="dims-title" class="card-title">五个维度</h2>
         <ul>
           @for (dim of d.report.dimensions; track dim.key) {
-            <li [class.weak]="dim.key === weakestKey()">
+            <li [class.weak]="dim.key === weakest()?.key">
               <span class="dim-label">{{ dim.label }}</span>
               <span class="bar" aria-hidden="true"><span [style.width.%]="dim.score"></span></span>
               <span class="dim-score">{{ dim.score }}</span>
@@ -64,14 +67,31 @@
       </nav>
 
       <div class="card-actions no-print">
-        @if (d.session.access === 'owner') { <a class="btn" routerLink="/app/new">再练一场</a> }
-        <button type="button" class="btn btn-ghost" (click)="print()">打印 / 导出 PDF</button>
+        @if (d.session.access === 'owner') {
+          <a
+            class="btn"
+            routerLink="/app/new"
+            [queryParams]="{ scene: d.session.scene, difficulty: d.session.difficulty, position: d.session.position }"
+          >同配置再练一场</a>
+        }
+        <button type="button" class="btn btn-ghost" (click)="exportMarkdown()">导出 Markdown</button>
+        <button type="button" class="btn btn-quiet" (click)="print()">打印 / 导出 PDF</button>
       </div>
     </aside>
 
     <div class="body">
       <section class="summary" aria-label="总评">
         <p class="serif">{{ d.report.summary }}</p>
+        @if (d.session.access === 'owner' && recommended() && weakest()) {
+          @let target = recommended()!;
+          <div class="recommendation no-print">
+            <div>
+              <strong>重点练习「{{ weakest()!.label }}」</strong>
+              <p>从本场得分最低的第 {{ target.questionIndex }} 题（{{ target.score }} 分）开始，口述重练不消耗 AI 额度。</p>
+            </div>
+            <a class="btn btn-ghost btn-sm" [routerLink]="['/practice/report', id(), target.questionIndex]">练习第 {{ target.questionIndex }} 题</a>
+          </div>
+        }
       </section>
 
       @if (d.report.coachComment || d.session.access !== 'owner') {
@@ -98,6 +118,64 @@
         </section>
       }
 
+      @if (d.session.assignmentId && (d.session.access !== 'owner' || (revision.hasValue() && revision.value()))) {
+        <section class="revision-box no-print" aria-labelledby="rev-title">
+          <div class="rev-head">
+            <h2 id="rev-title" class="section-title">教练复练任务</h2>
+            @if (revision.hasValue() && revision.value(); as rev) {
+              <span class="rev-pill" [attr.data-status]="rev.status">{{ revisionStatusLabel[rev.status] }}</span>
+            }
+          </div>
+
+          @if (revision.hasValue() && revision.value(); as rev) {
+            <p class="rev-instruction">{{ rev.instruction }}</p>
+            <p class="meta">
+              发起人：{{ rev.coachNickname }} · {{ rev.createdAt | date: 'M月d日 HH:mm' }}
+              @if (rev.sourceScore !== null && rev.revisionScore !== null) {
+                · 原分 {{ rev.sourceScore }} → 复练 {{ rev.revisionScore }}
+              }
+            </p>
+            <div class="form-actions rev-actions">
+              @if (rev.sourceSessionId !== d.session.id) {
+                <a class="btn btn-ghost" [routerLink]="['/app/report', rev.sourceSessionId]" [queryParams]="camp() ? { camp: camp() } : {}">查看原报告</a>
+              }
+              @if (rev.revisionSessionId && rev.revisionSessionId !== d.session.id && rev.revisionSessionStatus === 'completed') {
+                <a class="btn btn-ghost" [routerLink]="['/app/report', rev.revisionSessionId]" [queryParams]="camp() ? { camp: camp() } : {}">查看复练报告</a>
+              }
+              @if (d.session.access === 'owner' && rev.status === 'awaiting_revision') {
+                <button type="button" class="btn" [disabled]="revisionBusy()" (click)="startRevision()">
+                  {{ revisionBusy() ? '准备中…' : '立即开始复练' }}
+                </button>
+              }
+              @if (d.session.access !== 'owner' && rev.status === 'submitted') {
+                <button type="button" class="btn" [disabled]="revisionBusy()" (click)="markRevisionReviewed()">
+                  {{ revisionBusy() ? '提交中…' : '标记已复核' }}
+                </button>
+              }
+            </div>
+          }
+
+          @if (d.session.access !== 'owner' && (!revision.hasValue() || !revision.value() || (revision.value()!.status === 'awaiting_revision' && revision.value()!.sourceSessionId === d.session.id))) {
+            <form class="form-grid rev-form" [formRoot]="revisionForm" novalidate>
+              <label class="field">
+                <span class="field-label">{{ revision.hasValue() && revision.value() ? '修改复练说明' : '要求学员按此重点再练一次' }}</span>
+                <textarea class="input" rows="3" placeholder="例如：请补充具体性能指标与排错细节，重新完成一次本任务…" [formField]="revisionForm.instruction"></textarea>
+                @for (error of revisionForm.instruction().errors(); track error.kind) { <span class="field-error">{{ error.message }}</span> }
+              </label>
+              <div class="form-actions">
+                <button class="btn btn-ghost" type="submit" [disabled]="revisionBusy() || revisionForm().submitting()">
+                  {{ revision.hasValue() && revision.value() ? '更新复练要求' : '发起复练任务' }}
+                </button>
+              </div>
+            </form>
+          }
+
+          @if (revisionFeedback(); as fb) {
+            <p [class.banner]="fb.error" [class.notice]="!fb.error" [attr.role]="fb.error ? 'alert' : 'status'">{{ fb.message }}</p>
+          }
+        </section>
+      }
+
       <section class="questions" aria-labelledby="q-title">
         <h2 id="q-title" class="section-title">逐题点评</h2>
         <p class="legend"><span class="mark">荧光笔</span>标出的是你说得好的句子，下次可以保留。</p>
@@ -112,10 +190,74 @@
                 <span class="q-score serif">{{ q.score }}</span>
               </div>
               <p class="q-text serif">{{ q.question }}</p>
-              @for (segments of q.answers; track $index) {
-                <p class="answer">@for (seg of segments; track $index) {@if (seg.marked) {<span class="mark">{{ seg.text }}</span>} @else {<span>{{ seg.text }}</span>}}</p>
+              @for (round of q.rounds; track $index) {
+                @if ($index) {
+                  <p class="follow-up serif"><strong>追问 {{ $index }}</strong>　{{ round.prompt }}</p>
+                }
+                <p class="answer">@for (seg of round.previous; track $index) {<span [class.mark]="seg.marked">{{ seg.text }}</span>} @empty {当时未作答}</p>
               }
               <p class="q-comment">{{ q.comment }}</p>
+
+              @if (d.session.access === 'owner') {
+                <div class="q-note-bar no-print">
+                  @if (q.savedNote; as note) {
+                    <span class="note-pill" [class.mastered]="note.status === 'mastered'">{{ noteStatusLabel[note.status] }}</span>
+                    @if (note.note && activeNoteQuestion() !== q.questionIndex) {
+                      <span class="note-preview">{{ note.note }}</span>
+                    }
+                  }
+                  <div class="q-note-actions">
+                    @if (q.rounds.length) {
+                      <a class="btn btn-ghost btn-sm" [routerLink]="['/practice/report', id(), q.questionIndex]">原题口述重练</a>
+                    }
+                    <button type="button" class="btn btn-quiet" (click)="openNoteEditor(q.questionIndex)">
+                      @if (activeNoteQuestion() === q.questionIndex) {
+                        收起笔记
+                      } @else if (q.savedNote) {
+                        编辑复盘笔记
+                      } @else {
+                        收藏到复盘本
+                      }
+                    </button>
+                    @if (q.savedNote) {
+                      <a class="note-link" routerLink="/app/notes">查看复盘本</a>
+                    }
+                  </div>
+                </div>
+
+                @if (activeNoteQuestion() === q.questionIndex) {
+                  <form class="note-editor form-grid no-print" [formRoot]="noteForm" novalidate>
+                    <label class="field">
+                      <span class="field-label">私密复盘笔记（仅自己可见）</span>
+                      <textarea class="input" rows="3" placeholder="记录下次怎么改进表达、需要补充的细节或数据…" [formField]="noteForm.note"></textarea>
+                      @for (error of noteForm.note().errors(); track error.kind) { <span class="field-error">{{ error.message }}</span> }
+                    </label>
+                    <div class="note-status-row">
+                      <label class="field note-status-field">
+                        <span class="field-label">掌握状态</span>
+                        <select class="input" [formField]="noteForm.status">
+                          <option value="pending">待复盘</option>
+                          <option value="mastered">已掌握</option>
+                        </select>
+                      </label>
+                    </div>
+                    @if (noteFeedback(); as fb) {
+                      @if (fb.questionIndex === q.questionIndex) {
+                        <p [class.banner]="fb.error" [class.notice]="!fb.error" [attr.role]="fb.error ? 'alert' : 'status'">{{ fb.message }}</p>
+                      }
+                    }
+                    <div class="form-actions">
+                      <button type="submit" class="btn" [disabled]="noteBusy() || noteForm().submitting()">
+                        {{ q.savedNote ? '更新笔记' : '保存到复盘本' }}
+                      </button>
+                      <button type="button" class="btn btn-ghost" (click)="closeNoteEditor()">取消</button>
+                      @if (q.savedNote) {
+                        <button type="button" class="btn btn-quiet danger" [disabled]="noteBusy()" (click)="removeNote(q.questionIndex)">移出复盘本</button>
+                      }
+                    </div>
+                  </form>
+                }
+              }
             </li>
           }
         </ol>

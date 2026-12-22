@@ -1,0 +1,137 @@
+.page { --page: 66rem; }
+
+.top,
+.jobs-nav a,
+.intro,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.top {
+  min-height: 4.5rem;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--rule);
+}
+
+.jobs { padding-block: var(--space-7) var(--space-8); }
+
+.progress {
+  display: grid;
+  gap: var(--space-2);
+  width: 13rem;
+  color: var(--ink-soft);
+  font-size: var(--t-sm);
+}
+
+progress {
+  width: 100%;
+  height: 0.5rem;
+  border: 0;
+  appearance: none;
+  background: var(--rule);
+  accent-color: var(--probe);
+}
+
+progress::-webkit-progress-bar { background: var(--rule); }
+progress::-webkit-progress-value { background: var(--probe); }
+progress::-moz-progress-bar { background: var(--probe); }
+
+.layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: start;
+}
+
+.jobs-nav {
+  display: grid;
+  padding: var(--space-2);
+  background: var(--ink);
+  color: var(--sheet);
+  border-radius: var(--radius-m);
+}
+
+.jobs-nav a {
+  justify-content: space-between;
+  padding: var(--space-4);
+  text-decoration: none;
+  font-weight: 600;
+  border-radius: var(--radius-s);
+}
+
+.jobs-nav a:hover { background: var(--ink-soft); }
+.jobs-nav a:focus-visible { outline-color: var(--sheet); }
+.jobs-nav a[aria-current] { color: var(--ink); background: var(--mark); }
+.num { font-size: var(--t-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
+.note { margin-top: var(--space-3); color: var(--graphite); font-size: var(--t-sm); }
+
+.intro,
+.actions { flex-wrap: wrap; }
+.intro h2 { font-size: var(--t-xl); }
+.intro p { flex-basis: 100%; max-width: var(--measure); color: var(--ink-soft); }
+.match, .done { font-size: var(--t-sm); color: var(--ok); }
+.actions { margin-top: var(--space-5); }
+
+.questions { margin-top: var(--space-6); }
+.questions h3 { margin-bottom: var(--space-3); font-size: var(--t-md); }
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  border-top: 1px solid var(--rule);
+  align-items: start;
+}
+
+.row:last-child { border-bottom: 1px solid var(--rule); }
+summary { padding-block: var(--space-4); cursor: pointer; }
+summary::marker { color: var(--probe); }
+summary:hover .prompt, details[open] .prompt { color: var(--probe); }
+.topic { font-size: var(--t-sm); color: var(--graphite); margin-right: var(--space-2); }
+.prompt { display: block; margin-top: var(--space-1); font-weight: 600; }
+
+.try {
+  margin-top: var(--space-4);
+  padding-block: var(--space-3);
+  color: var(--probe);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+
+dl {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-5);
+  border-left: 3px solid var(--probe);
+  background: var(--sheet);
+}
+
+dt, .ask h3 { color: var(--probe); font-size: var(--t-sm); font-weight: 600; }
+dd { margin: var(--space-1) 0 0; line-height: 1.85; }
+.ask { margin-top: var(--space-6); }
+.ask h3 { color: var(--graphite); }
+.ask p { font-size: var(--t-md); margin-top: var(--space-2); }
+
+@media (max-width: 800px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+  .jobs-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .jobs-nav a { padding: var(--space-3); gap: var(--space-1); }
+  .jobs { padding-top: var(--space-5); }
+  .page-head { gap: var(--space-4); margin-bottom: var(--space-4); }
+  .progress { width: 100%; grid-template-columns: auto 1fr; align-items: center; }
+}
+
+@media (max-width: 540px) {
+  .jobs-nav a { flex-direction: column; padding: var(--space-2) 0; font-size: var(--t-sm); }
+  .num { font-size: var(--t-xs); }
+  .intro h2 { font-size: var(--t-lg); }
+  .row { display: block; position: relative; }
+  summary { padding-top: var(--space-4); }
+  .prompt { margin-top: var(--space-2); }
+  .try { position: absolute; top: 0; right: 0; font-size: var(--t-sm); margin: 0; }
+  .btn { font-size: var(--t-sm); padding-inline: var(--space-3); }
+  dl { padding: var(--space-4); }
+}

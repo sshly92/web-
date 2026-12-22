@@ -1,7 +1,7 @@
 import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { all, asIso, first, now, type Db, type QueryDb } from './db.ts';
 import { auditLogs, materials, platformSettings, reports, sessions, turns, users } from './db-schema.ts';
-import type { Report, Session, Turn } from './domain.ts';
+import type { Difficulty, Report, Scene, Session, SessionMode, Turn } from './domain.ts';
 import { errors } from './errors.ts';
 import { timedOutStatus, type SessionTransition } from './interview/state.ts';
 
@@ -13,6 +13,8 @@ export const toUser = (r: Row) => ({
   nickname: r.nickname as string,
   role: r.role as typeof users.$inferSelect.role,
   targetPosition: (r.target_position as string | null) ?? null,
+  bannedAt: r.banned_at ? asIso(r.banned_at) : null,
+  banReason: (r.ban_reason as string | null) ?? null,
   createdAt: asIso(r.created_at),
 });
 
@@ -67,16 +69,67 @@ export function createRepo(db: Db, defaultAiDailyQuota: number) {
     updateProfile: (id: string, profile: { nickname?: string; targetPosition?: string | null }) =>
       Object.values(profile).some((value) => value !== undefined) ? db.update(users).set(profile).where(eq(users.id, id)) : undefined,
     updatePassword: (id: string, passwordHash: string) => db.update(users).set({ passwordHash }).where(eq(users.id, id)),
-    updateRole: (actorId: string, id: string, role: typeof users.$inferSelect.role) => db.transaction(async (tx) => {
-      const target = await first(tx, sql`SELECT * FROM users WHERE id = ${id} FOR UPDATE`);
-      if (!target) throw errors.notFound('用户');
-      if (actorId === id) throw errors.conflict('CANNOT_CHANGE_SELF', '不能修改自己的角色');
-      await tx.update(users).set({ role }).where(eq(users.id, id));
-      await tx.insert(auditLogs).values({
-        actorId, action: 'user.role', targetType: 'user', targetId: id, detail: `${target.role} -> ${role}`, createdAt: now(),
-      });
-      return toUser({ ...target, role });
-    }),
+    updateUserAdmin: (
+      actorId: string,
+      id: string,
+      patch: { role?: typeof users.$inferSelect.role; banned?: boolean; banReason?: string | null },
+    ) =>
+      db.transaction(async (tx) => {
+        const target = await first(tx, sql`SELECT * FROM users WHERE id = ${id} FOR UPDATE`);
+        if (!target) throw errors.notFound('用户');
+        if (actorId === id && patch.role !== undefined) throw errors.conflict('CANNOT_CHANGE_SELF', '不能修改自己的角色');
+        if (actorId === id && patch.banned === true) throw errors.conflict('CANNOT_BAN_SELF', '不能封禁自己的账号');
+
+        const timestamp = now();
+        const nextRole = patch.role ?? (target.role as typeof users.$inferSelect.role);
+        let nextBannedAt = target.banned_at ? asIso(target.banned_at) : null;
+        let nextBanReason = (target.ban_reason as string | null) ?? null;
+
+        if (patch.banned === true) {
+          nextBannedAt = nextBannedAt ?? timestamp;
+          nextBanReason = patch.banReason?.trim() || null;
+        } else if (patch.banned === false) {
+          nextBannedAt = null;
+          nextBanReason = null;
+        }
+
+        await tx
+          .update(users)
+          .set({ role: nextRole, bannedAt: nextBannedAt, banReason: nextBanReason })
+          .where(eq(users.id, id));
+
+        if (patch.role !== undefined && patch.role !== target.role) {
+          await tx.insert(auditLogs).values({
+            actorId,
+            action: 'user.role',
+            targetType: 'user',
+            targetId: id,
+            detail: `${target.role} -> ${patch.role}`,
+            createdAt: timestamp,
+          });
+        }
+        if (patch.banned === true) {
+          await tx.insert(auditLogs).values({
+            actorId,
+            action: 'user.ban',
+            targetType: 'user',
+            targetId: id,
+            detail: nextBanReason ? `${target.email}（${nextBanReason}）` : `${target.email}`,
+            createdAt: timestamp,
+          });
+        } else if (patch.banned === false && target.banned_at) {
+          await tx.insert(auditLogs).values({
+            actorId,
+            action: 'user.unban',
+            targetType: 'user',
+            targetId: id,
+            detail: `${target.email}`,
+            createdAt: timestamp,
+          });
+        }
+
+        return toUser({ ...target, role: nextRole, banned_at: nextBannedAt, ban_reason: nextBanReason });
+      }),
 
     insertMaterial: (material: typeof materials.$inferInsert) => db.insert(materials).values(material),
     listMaterials: async (userId: string, page: number, pageSize: number) => {
@@ -147,8 +200,17 @@ export function createRepo(db: Db, defaultAiDailyQuota: number) {
         await tx.insert(turns).values({ sessionId: id, ...turn });
         return toSession(updated);
       }),
-    listSessions: async (userId: string, status: string | undefined, limit: number, offset: number) => {
-      const where = sql`s.user_id = ${userId} ${status ? sql`AND s.status = ${status}` : sql``}`;
+    listSessions: async (
+      userId: string,
+      filter: { status?: string; scene?: Scene; mode?: SessionMode },
+      limit: number,
+      offset: number,
+    ) => {
+      const conditions = [sql`s.user_id = ${userId}`];
+      if (filter.status) conditions.push(sql`s.status = ${filter.status}`);
+      if (filter.scene) conditions.push(sql`s.scene = ${filter.scene}`);
+      if (filter.mode) conditions.push(sql`s.mode = ${filter.mode}`);
+      const where = sql.join(conditions, sql` AND `);
       const [rows, total] = await Promise.all([
         all(db, sql`SELECT s.*, r.total_score, a.title AS assignment_title FROM interview_sessions s
           LEFT JOIN reports r ON r.session_id = s.id LEFT JOIN assignments a ON a.id = s.assignment_id
@@ -177,12 +239,37 @@ export function createRepo(db: Db, defaultAiDailyQuota: number) {
         .where(ownsLease(id, version)).returning({ id: sessions.id });
       if (!updated) throw sessionBusy();
       await tx.insert(reports).values(report);
+      await tx.execute(
+        sql`UPDATE revision_requests SET status = 'submitted', submitted_at = ${report.createdAt}::timestamptz
+          WHERE revision_session_id = ${id} AND status = 'awaiting_revision'`,
+      );
     }),
     setCoachComment: (id: string, coachComment: string | null, coachCommentedAt: string) =>
       db.update(reports).set({ coachComment, coachCommentedAt }).where(eq(reports.sessionId, id)),
-    completedReports: async (userId: string) => (await all(db, sql`SELECT r.*, s.position, s.scene
-      FROM reports r JOIN interview_sessions s ON s.id = r.session_id WHERE s.user_id = ${userId}
-      ORDER BY r.created_at, r.session_id`)).map((row) => ({ ...toReport(row), position: row.position as string, scene: row.scene as string })),
+    completedReports: async (
+      userId: string,
+      filter: { scene?: Scene; difficulty?: Difficulty; position?: string } = {},
+    ) => {
+      const conditions = [sql`s.user_id = ${userId}`, sql`s.mode = 'full'`];
+      if (filter.scene) conditions.push(sql`s.scene = ${filter.scene}`);
+      if (filter.difficulty) conditions.push(sql`s.difficulty = ${filter.difficulty}`);
+      if (filter.position?.trim()) conditions.push(sql`s.position ILIKE ${`%${filter.position.trim()}%`}`);
+      const where = sql.join(conditions, sql` AND `);
+      return (
+        await all(
+          db,
+          sql`SELECT r.*, s.position, s.scene, s.difficulty
+            FROM reports r JOIN interview_sessions s ON s.id = r.session_id
+            WHERE ${where}
+            ORDER BY r.created_at, r.session_id`,
+        )
+      ).map((row) => ({
+        ...toReport(row),
+        position: row.position as string,
+        scene: row.scene as Scene,
+        difficulty: row.difficulty as Difficulty,
+      }));
+    },
 
     aiDailyQuota,
     updateAiDailyQuota: (actorId: string, quota: number) => db.transaction(async (tx) => {

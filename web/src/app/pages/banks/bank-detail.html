@@ -15,12 +15,18 @@
     </span>
   </header>
 
-  @if (canEdit() && !editingBank() && !questionEditor()) {
-    <div class="form-actions">
+  <div class="form-actions">
+    @if (detail.questionCount > 0) {
+      <a class="btn btn-sm" routerLink="/app/new" [queryParams]="{ scene: detail.scene, bankId: detail.id }">用此题库开练</a>
+    }
+    @if (canEdit() && !editingBank() && !questionEditor() && !importingBatch()) {
       <button class="btn btn-ghost btn-sm" [disabled]="deleting()" (click)="editingBank.set(true)">编辑题库</button>
+      @if (detail.questionCount > 0) {
+        <button class="btn btn-ghost btn-sm" type="button" (click)="exportJson()">导出 JSON</button>
+      }
       <button class="btn btn-quiet btn-sm" [disabled]="deleting()" (click)="remove()">删除题库</button>
-    </div>
-  }
+    }
+  </div>
   @if (notice()) { <p class="notice" role="status">{{ notice() }}</p> }
   @if (error()) { <p class="banner" role="alert">{{ error() }}</p> }
 
@@ -34,10 +40,39 @@
   <section class="section" aria-labelledby="bank-questions">
     <div class="section-head">
       <h2 id="bank-questions">题目</h2>
-      @if (canEdit() && !questionEditor() && !editingBank()) {
-        <button class="btn btn-sm" [disabled]="deleting() || detail.questionCount >= 50" (click)="editQuestion()">添加题目</button>
+      @if (canEdit() && !questionEditor() && !editingBank() && !importingBatch()) {
+        <div class="form-actions">
+          <button class="btn btn-ghost btn-sm" [disabled]="deleting() || detail.questionCount >= 50" (click)="openBatchImport()">批量导入</button>
+          <button class="btn btn-sm" [disabled]="deleting() || detail.questionCount >= 50" (click)="editQuestion()">添加题目</button>
+        </div>
       }
     </div>
+    @if (importingBatch()) {
+      <form class="panel form-grid" [formRoot]="batchForm" novalidate>
+        <h3>批量导入题目</h3>
+        <p class="meta">支持两种格式：每行一道题（可用 <code>|</code> 分隔参考要点，如「题干 | 要点1 | 要点2」），或直接粘贴 JSON 数组。</p>
+        <label class="field">
+          <span class="field-label">默认难度（纯文本模式生效）</span>
+          <select class="input" [formField]="batchForm.defaultDifficulty">
+            @for (level of difficulties; track level.value) { <option [value]="level.value">{{ level.label }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">题目内容</span>
+          <textarea class="input" rows="6" placeholder="1. 请解释浏览器事件循环 | 宏任务与微任务 | 渲染时机&#10;2. 如何排查 Node.js 内存泄漏 | 堆快照 | 闭包引用" [formField]="batchForm.raw"></textarea>
+          @for (error of batchForm.raw().errors(); track error.kind) { <span class="field-error">{{ error.message }}</span> }
+        </label>
+        @if (batchPreview().error; as parseErr) {
+          <p class="field-error">{{ parseErr }}</p>
+        } @else if (batchPreview().items?.length) {
+          <p class="meta">已识别 {{ batchPreview().items!.length }} 道题（当前题库已有 {{ detail.questionCount }} / 50 道）。</p>
+        }
+        <div class="form-actions">
+          <button type="submit" class="btn" [disabled]="batchForm().submitting()">确认导入</button>
+          <button type="button" class="btn btn-quiet" [disabled]="batchForm().submitting()" (click)="importingBatch.set(false)">取消</button>
+        </div>
+      </form>
+    }
     @if (questionEditor()?.bankId === detail.id) {
       <form class="panel form-grid" [formRoot]="fields" novalidate>
         <h3>{{ questionEditor()?.questionId ? '编辑题目' : '添加题目' }}</h3>

@@ -1,0 +1,86 @@
+<header class="page practice-header">
+  <mm-wordmark />
+  @if (selectedJob(); as job) {
+    <a class="btn btn-ghost" routerLink="/jobs" [queryParams]="{ job: job.id }">返回岗位专项</a>
+  } @else {
+    <a class="btn btn-ghost" routerLink="/guide" [queryParams]="{ scene: sceneId() }">面试准备指南</a>
+  }
+</header>
+
+<main class="page practice">
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">{{ selectedJob() ? selectedJob()!.label + '口述练习' : '限时口述练习' }}</h1>
+      <p class="page-lead">先答主问题，再接一轮追问。答完对照要点自评，全程不消耗 AI 额度。</p>
+    </div>
+    <div class="selectors">
+      @if (selectedJob(); as job) {
+        <select class="input" #jobPicker aria-label="岗位方向" [disabled]="busy()"
+          (change)="switchGroup({ job: jobs[jobPicker.selectedIndex].id })">
+          @for (item of jobs; track item.id) {
+            <option [value]="item.id" [selected]="item.id === job.id">{{ item.label }}</option>
+          }
+        </select>
+      } @else {
+        <select class="input" #scenePicker aria-label="练习场景" [disabled]="busy()"
+          (change)="switchGroup({ scene: scenes[scenePicker.selectedIndex].value })">
+          @for (s of scenes; track s.value) {
+            <option [value]="s.value" [selected]="s.value === sceneId()">{{ s.label }}</option>
+          }
+        </select>
+      }
+      <select class="input mobile-topics" #topicPicker aria-label="选择题目" [disabled]="busy()"
+        (change)="choose(topicPicker.value)">
+        @for (q of questions(); track q.id) {
+          <option [value]="q.id" [selected]="current().id === q.id">{{ q.topic }}{{ progress().has(q.id) ? ' ✓' : '' }}</option>
+        }
+      </select>
+    </div>
+  </div>
+
+  @let q = current();
+  <div class="studio">
+    <div>
+      <mm-practice-round [exercise]="exercise()" [rubric]="q" [(busy)]="busy" (next)="next()">
+        @if (q.sample) {
+          <details reviewIntro class="sample">
+            <summary>对照示例回答</summary>
+            <p class="serif">{{ q.sample }}</p>
+          </details>
+        }
+        @if (progress().has(q.id)) {
+          <button beforeAnswer type="button" class="progress-toggle" [disabled]="busy()" (click)="toggleProgress()">取消本题已练标记</button>
+        }
+        <button afterReview type="button" class="progress-toggle" [attr.aria-pressed]="progress().has(q.id)" (click)="toggleProgress()">
+          {{ progress().has(q.id) ? '已标记练过，点击取消' : '在本机标记已练' }}
+        </button>
+      </mm-practice-round>
+      @if (storageError()) { <p class="banner" role="alert">浏览器无法更新进度。你可以继续练下一题。</p> }
+    </div>
+
+    <aside aria-labelledby="topics-heading">
+      <h2 id="topics-heading">{{ selectedJob() ? '本岗位题目' : '本场景题目' }} <span>已练 {{ practiced() }} / {{ questions().length }}</span></h2>
+      <ol>
+        @for (item of questions(); track item.id; let i = $index) {
+          <li>
+            <button type="button" class="topic" [attr.aria-current]="item === q ? 'true' : null" [disabled]="busy()"
+              (click)="choose(item.id)">
+              <span>{{ i + 1 }}</span> {{ item.topic }}
+              @if (progress().has(item.id)) { <span class="done">已练</span> }
+            </button>
+          </li>
+        }
+      </ol>
+      <p class="advice">已练标记保存在当前浏览器，不计入正式面试成绩。</p>
+      <div class="further">
+        <h3>想试试 AI 追问？</h3>
+        <p class="advice">{{ interview().hint }}</p>
+        @if (auth.isLoggedIn()) {
+          <a routerLink="/app/new" [queryParams]="interview().params">新建模拟面试</a>
+        } @else {
+          <a routerLink="/register" [queryParams]="{ redirect: interview().redirect }">注册并新建面试</a>
+        }
+      </div>
+    </aside>
+  </div>
+</main>

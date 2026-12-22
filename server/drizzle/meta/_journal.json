@@ -15,6 +15,34 @@
       "when": 1796453922557,
       "tag": "0001_session_pause_timeout",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796968193491,
+      "tag": "0002_review_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796968459153,
+      "tag": "0003_session_replay",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796968770427,
+      "tag": "0004_revision_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796969472289,
+      "tag": "0005_user_ban",
+      "breakpoints": true
     }
   ]
 }

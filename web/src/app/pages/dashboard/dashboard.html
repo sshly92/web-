@@ -9,7 +9,11 @@
       }
     </p>
   </div>
-  <a class="btn" routerLink="/app/new">开始一场面试</a>
+  <div class="head-actions">
+    <a class="btn btn-ghost" routerLink="/guide">面试准备指南</a>
+    <a class="btn btn-ghost" routerLink="/practice" [queryParams]="{ scene: cohortScene() || null }">限时口述练习</a>
+    <a class="btn" routerLink="/app/new">开始一场面试</a>
+  </div>
 </section>
 
 @if (activeSession(); as s) {
@@ -25,6 +29,21 @@
 <div class="layout">
   <div class="main-col">
     <section class="figures" aria-label="练习统计">
+      <div class="cohort-bar" aria-label="同类练习对比筛选">
+        <div class="chip-row" role="group" aria-label="按场景统计">
+          <button type="button" class="chip" [class.active]="cohortScene() === ''" (click)="cohortScene.set('')">全部场景</button>
+          @for (sc of scenes; track sc.value) {
+            <button type="button" class="chip" [class.active]="cohortScene() === sc.value" (click)="cohortScene.set(sc.value)">{{ sc.label }}</button>
+          }
+        </div>
+        <div class="chip-row" role="group" aria-label="按难度统计">
+          <button type="button" class="chip" [class.active]="cohortDifficulty() === ''" (click)="cohortDifficulty.set('')">全部难度</button>
+          @for (df of difficulties; track df.value) {
+            <button type="button" class="chip" [class.active]="cohortDifficulty() === df.value" (click)="cohortDifficulty.set(df.value)">{{ df.label }}</button>
+          }
+        </div>
+      </div>
+
       @if (stats.isLoading() && !stats.hasValue()) {
         <p class="loading loading-skeleton" role="status">正在统计…</p>
       } @else if (stats.error()) {
@@ -48,6 +67,36 @@
           <h2 class="curve-label">最近得分@if (trend().length > 1) {<span>点击圆点查看对应报告</span>}</h2>
           <mm-score-chart [points]="trend()" />
         </div>
+
+        @if (comparison(); as cmp) {
+          <div class="compare-box">
+            <div class="compare-head">
+              <div>
+                <h2 class="compare-title">最近两场同类对比</h2>
+                <p class="compare-sub">
+                  <a [routerLink]="['/app/report', cmp.previous.sessionId]">上次（{{ cmp.previous.totalScore }} 分）</a>
+                  →
+                  <a [routerLink]="['/app/report', cmp.latest.sessionId]">本次（{{ cmp.latest.totalScore }} 分）</a>
+                </p>
+              </div>
+              <span class="delta-badge" [class.up]="cmp.totalDelta > 0" [class.down]="cmp.totalDelta < 0">
+                总分 {{ formatDelta(cmp.totalDelta) }}
+              </span>
+            </div>
+            <ul class="compare-dims">
+              @for (d of cmp.dimensions; track d.key) {
+                <li>
+                  <span class="c-label">{{ d.label }}</span>
+                  <span class="c-scores">{{ d.previous }} → <strong>{{ d.latest }}</strong></span>
+                  <span class="c-delta" [class.up]="d.delta > 0" [class.down]="d.delta < 0">{{ formatDelta(d.delta) }}</span>
+                </li>
+              }
+            </ul>
+            <p class="compare-note">变化值反映相邻两场完整练习中 AI 评分的差异，不含单题重练。</p>
+          </div>
+        } @else if (st.completed === 1 && hasCohortFilter()) {
+          <p class="compare-single">当前筛选下已有 1 场完整练习，再完成 1 场即可查看五维变化对比。</p>
+        }
       }
     </section>
 
@@ -57,6 +106,19 @@
         @if (history.value(); as h) {
           <span class="count">共 {{ h.total }} 场</span>
         }
+      </div>
+      <div class="history-filters" aria-label="筛选练习记录">
+        <div class="chip-row" role="group" aria-label="按场景筛选记录">
+          <button type="button" class="chip" [class.active]="historyScene() === ''" (click)="setHistoryScene('')">全部场景</button>
+          @for (sc of scenes; track sc.value) {
+            <button type="button" class="chip" [class.active]="historyScene() === sc.value" (click)="setHistoryScene(sc.value)">{{ sc.label }}</button>
+          }
+        </div>
+        <div class="chip-row" role="group" aria-label="按类型筛选记录">
+          <button type="button" class="chip" [class.active]="historyMode() === ''" (click)="setHistoryMode('')">全部类型</button>
+          <button type="button" class="chip" [class.active]="historyMode() === 'full'" (click)="setHistoryMode('full')">完整面试</button>
+          <button type="button" class="chip" [class.active]="historyMode() === 'replay'" (click)="setHistoryMode('replay')">单题重练</button>
+        </div>
       </div>
 
       @if (history.isLoading() && !history.hasValue()) {
@@ -70,9 +132,14 @@
       } @else if (history.value(); as h) {
         @if (h.items.length === 0) {
           <div class="empty">
-            <p class="serif empty-line">面试官已经就位，就差你了。</p>
-            <p class="empty-hint">选一个岗位，花 10 分钟完成你的第一场模拟面试。</p>
-            <a class="btn" routerLink="/app/new">开始第一场</a>
+            @if (hasHistoryFilter()) {
+              <p class="serif empty-line">当前筛选下没有练习记录。</p>
+              <button type="button" class="btn btn-ghost" (click)="setHistoryScene(''); setHistoryMode('')">查看全部记录</button>
+            } @else {
+              <p class="serif empty-line">面试官已经就位，就差你了。</p>
+              <p class="empty-hint">选一个岗位，花 10 分钟完成你的第一场模拟面试。</p>
+              <a class="btn" routerLink="/app/new">开始第一场</a>
+            }
           </div>
         } @else {
           <ul class="rows">
@@ -82,6 +149,9 @@
                 <div class="what">
                   <span class="pos">
                     {{ s.position }}
+                    @if (s.mode === 'replay') {
+                      <span class="tag">单题重练</span>
+                    }
                     @if (s.assignmentTitle) {
                       <span class="tag tag-probe">{{ s.assignmentTitle }}</span>
                     }
@@ -112,6 +182,26 @@
   </div>
 
   <aside class="side-col" aria-label="概览">
+    @if (revisions.hasValue() && revisions.value().length) {
+      <section class="side-block" aria-labelledby="rev-side-title">
+        <h2 id="rev-side-title">待完成复练</h2>
+        @if (revisionError(); as err) {
+          <p class="banner" role="alert">{{ err }}</p>
+        }
+        <ul class="todo">
+          @for (r of revisions.value(); track r.id) {
+            <li>
+              <a [routerLink]="['/app/report', r.sourceSessionId]">{{ r.assignmentTitle ?? r.position }}</a>
+              <span class="meta">{{ r.campName }} · {{ r.coachNickname }}：{{ r.instruction }}</span>
+              <button type="button" class="btn btn-quiet" [disabled]="startingRevisionId() !== null" (click)="startRevision(r)">
+                {{ startingRevisionId() === r.id ? '准备中…' : '立即开始复练' }}
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
     @if (dimensions().length && stats.value()?.completed) {
       <section class="side-block" aria-labelledby="profile-title">
         <h2 id="profile-title">能力画像</h2>
@@ -127,6 +217,17 @@
         <p class="side-note">按全部已完成场次的平均分计算。标黄的一项最需要加强。</p>
       </section>
     }
+
+    <section class="side-block job-practice" aria-labelledby="jobs-side-title">
+      <h2 id="jobs-side-title">岗位专项练习</h2>
+      @if (suggestedJob(); as job) {
+        <p>根据你的目标岗位，建议先练「{{ job.label }}」的 4 道情境题。</p>
+        <a routerLink="/jobs" [queryParams]="{ job: job.id }">打开{{ job.label }}专项</a>
+      } @else {
+        <p>从开发、测试、数据、产品和运营中挑一个方向，先试答，再看示例。</p>
+        <a routerLink="/jobs">查看全部岗位</a>
+      }
+    </section>
 
     @if (auth.isCoach()) {
       @if (coachCamps.value(); as camps) {

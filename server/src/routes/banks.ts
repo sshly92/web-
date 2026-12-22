@@ -4,7 +4,7 @@ import { all, asIso, first, now, type QueryDb } from '../db.ts';
 import type { CurrentUser, Difficulty, Scene } from '../domain.ts';
 import { errors } from '../errors.ts';
 import type { Row } from '../repo.ts';
-import { bankBody, bankListQuery, bankPatchBody, idParams, questionBody, questionPatchBody } from '../schemas.ts';
+import { bankBody, bankListQuery, bankPatchBody, idParams, questionBatchBody, questionBody, questionPatchBody } from '../schemas.ts';
 
 const MAX_QUESTIONS = 50;
 
@@ -118,18 +118,21 @@ export async function bankRoutes(app: FastifyInstance) {
     { ...coachOnly, schema: { params: idParams, body: bankPatchBody } },
     async (request) => {
       const user = request.currentUser;
-      const bank = await loadOwnBank(request, request.params.id);
       const b = request.body;
-      const visibility = b.visibility ?? (bank.visibility as string);
-      const review =
-        visibility === 'private' ? 'none'
-        : user.role === 'admin' ? 'approved'
-        : b.visibility === 'public' && bank.visibility !== 'public' ? 'pending'
-        : bank.visibility === 'public' && (b.name || b.description !== undefined || b.scene) ? 'pending'
-        : (bank.review_status as string);
-      await app.db.execute(sql`UPDATE banks SET name = ${b.name?.trim() ?? bank.name}, description = ${b.description?.trim() ?? bank.description},
-        scene = ${b.scene ?? bank.scene}, visibility = ${visibility}, review_status = ${review}, updated_at = ${now()} WHERE id = ${bank.id}`);
-      return toBank((await repo.get(bank.id as string))!, user);
+      return app.db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT id FROM banks WHERE id = ${request.params.id} FOR UPDATE`);
+        const bank = await loadOwnBank(request, request.params.id, tx);
+        const visibility = b.visibility ?? (bank.visibility as string);
+        const review =
+          visibility === 'private' ? 'none'
+          : user.role === 'admin' ? 'approved'
+          : b.visibility === 'public' && bank.visibility !== 'public' ? 'pending'
+          : bank.visibility === 'public' && (b.name || b.description !== undefined || b.scene) ? 'pending'
+          : (bank.review_status as string);
+        await tx.execute(sql`UPDATE banks SET name = ${b.name?.trim() ?? bank.name}, description = ${b.description?.trim() ?? bank.description},
+          scene = ${b.scene ?? bank.scene}, visibility = ${visibility}, review_status = ${review}, updated_at = ${now()} WHERE id = ${bank.id}`);
+        return toBank((await bankRepo(tx).get(bank.id as string))!, user);
+      });
     },
   );
 
@@ -155,6 +158,38 @@ export async function bankRoutes(app: FastifyInstance) {
         return (await bankRepo(tx).question(id))!;
       });
       return reply.status(201).send(toQuestion(question, true));
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: { items: QuestionInput[] } }>(
+    '/banks/:id/questions/batch',
+    { ...coachOnly, bodyLimit: 256 * 1024, schema: { params: idParams, body: questionBatchBody } },
+    async (request, reply) => {
+      const normalized = request.body.items.map((item) => {
+        const content = item.content.trim();
+        if (content.length < 4) throw errors.badRequest('INVALID_QUESTION', '每道题干至少 4 个字');
+        const keyPoints = (item.keyPoints ?? []).map((k) => k.trim()).filter(Boolean);
+        return { content, keyPoints, difficulty: item.difficulty ?? ('middle' as Difficulty) };
+      });
+      const created = await app.db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT id FROM banks WHERE id = ${request.params.id} FOR UPDATE`);
+        const bank = await loadOwnBank(request, request.params.id, tx);
+        const currentCount = bank.question_count as number;
+        if (currentCount + normalized.length > MAX_QUESTIONS) {
+          throw errors.conflict('BANK_FULL', `一个题库最多 ${MAX_QUESTIONS} 道题，当前已有 ${currentCount} 道`);
+        }
+        const timestamp = now();
+        const out = [];
+        for (const item of normalized) {
+          const id = crypto.randomUUID();
+          await tx.execute(sql`INSERT INTO questions (id, bank_id, content, key_points, difficulty, created_at)
+            VALUES (${id}, ${bank.id}, ${item.content}, ${JSON.stringify(item.keyPoints)}::jsonb, ${item.difficulty}, ${timestamp})`);
+          out.push((await bankRepo(tx).question(id))!);
+        }
+        await markEdited(tx, bank, request.currentUser);
+        return out;
+      });
+      return reply.status(201).send({ items: created.map((q) => toQuestion(q, true)), added: created.length });
     },
   );
 

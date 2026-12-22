@@ -1,0 +1,79 @@
+<header class="page guide-header">
+  <mm-wordmark />
+  <a class="btn btn-ghost" [routerLink]="auth.isLoggedIn() ? '/app' : '/'">{{ auth.isLoggedIn() ? '返回练习台' : '返回首页' }}</a>
+</header>
+
+<main class="page guide">
+  <div class="guide-intro">
+    <h1 class="serif">面试准备指南</h1>
+    <p>每个场景有 6 道模拟题。展开看追问、写草稿，或进入限时口述练习，答完再看要点。</p>
+    <div class="scene-picker" role="group" aria-label="选择练习场景">
+      @for (item of scenes; track item.value) {
+        <button type="button" [attr.aria-pressed]="selectedScene() === item.value" (click)="selectedScene.set(item.value)">
+          {{ item.label }}
+        </button>
+      }
+      <a class="btn" routerLink="/practice" [queryParams]="{ scene: selectedScene() }">限时口述练习</a>
+    </div>
+  </div>
+
+  @let guide = content();
+  <div class="worksheet">
+    <section class="questions" aria-labelledby="questions-title">
+      <h2 id="questions-title" class="serif">模拟题与追问</h2>
+      @for (question of guide.questions; track question.id) {
+        <details class="question">
+          <summary><span class="topic">{{ question.topic }}</span><span class="prompt">{{ question.prompt }}</span></summary>
+          <dl>
+            <div><dt>可能的追问</dt><dd class="serif">{{ question.followUp }}</dd></div>
+            <div><dt>作答要点</dt><dd>{{ question.focus }}</dd></div>
+          </dl>
+          <a class="oral-link" routerLink="/practice" [queryParams]="{ scene: selectedScene(), question: question.id }">口述练习这道题</a>
+          <mm-guide-draft [questionId]="question.id" />
+        </details>
+      }
+    </section>
+
+    <section class="answer-sheet" aria-labelledby="answer-title">
+      <h2 id="answer-title" class="serif">作答提纲</h2>
+      <ol class="answer-steps">
+        @for (step of guide.steps; track step.label) {
+          <li><strong>{{ step.label }}</strong><p>{{ step.advice }}</p></li>
+        }
+      </ol>
+      <details class="answer-example">
+        <summary>看一段完整回答</summary>
+        <blockquote class="serif">{{ guide.example }}</blockquote>
+        <p><strong>点评</strong> {{ guide.feedback }}</p>
+      </details>
+    </section>
+  </div>
+
+  <div class="next-steps">
+    <section aria-labelledby="materials-title">
+      <h2 id="materials-title" class="serif">练前准备</h2>
+      <ul>
+        @for (material of guide.materials; track material) {
+          <li>{{ material }}</li>
+        }
+      </ul>
+      @if (auth.isLoggedIn()) {
+        <a class="btn" routerLink="/app/new" [queryParams]="{ scene: selectedScene() }">练习这个场景</a>
+      } @else {
+        <a class="btn" routerLink="/register" [queryParams]="{ redirect: '/app/new?scene=' + selectedScene() }">练习这个场景</a>
+      }
+    </section>
+
+    <section aria-labelledby="review-title">
+      <h2 id="review-title" class="serif">练后复盘</h2>
+      <ol>
+        <li>在报告里挑出一条想改的逐题点评。</li>
+        <li>把原题收藏到「复盘本」，写下一处准备补充的证据或细节。</li>
+        <li>用「单题重练」再答一次，对照两次回答找出具体变化。</li>
+      </ol>
+      @if (auth.isLoggedIn()) {
+        <a class="btn btn-ghost" routerLink="/app/notes">打开复盘本</a>
+      }
+    </section>
+  </div>
+</main>

@@ -4,7 +4,7 @@ import { all, asIso, first, now, today } from '../db.ts';
 import type { Role } from '../domain.ts';
 import { errors } from '../errors.ts';
 import { toUser } from '../repo.ts';
-import { adminUsersQuery, aiQuotaBody, idParams, reviewBody, roleBody } from '../schemas.ts';
+import { adminUserPatchBody, adminUsersQuery, aiQuotaBody, idParams, reviewBody } from '../schemas.ts';
 import { BANK_SELECT, toBank } from './banks.ts';
 
 export async function adminRoutes(app: FastifyInstance) {
@@ -17,7 +17,7 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/overview', async (request) => {
     const day = today();
     const utcDate = new Date().toISOString().slice(0, 10);
-    const [roles, pending, sessions, completed, sessionsToday, camps, aiCallsToday, aiDailyQuota] = await Promise.all([
+    const [roles, pending, sessions, completed, sessionsToday, camps, aiCallsToday, aiDailyQuota, aiUsageTrend] = await Promise.all([
       all<{ role: Role; n: number }>(db, sql`SELECT role, COUNT(*)::int AS n FROM users GROUP BY role`),
       all(db, sql`${BANK_SELECT} WHERE b.review_status = 'pending' ORDER BY b.updated_at`),
       count(sql`SELECT COUNT(*)::int AS n FROM interview_sessions`),
@@ -26,6 +26,16 @@ export async function adminRoutes(app: FastifyInstance) {
       count(sql`SELECT COUNT(*)::int AS n FROM camps`),
       count(sql`SELECT COALESCE(SUM(calls), 0)::int AS n FROM ai_usage WHERE day = ${day}`),
       app.repo.aiDailyQuota(),
+      all<{ day: string; calls: number; active_users: number }>(
+        db,
+        sql`SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+            COALESCE(SUM(a.calls), 0)::int AS calls,
+            COUNT(a.user_id) FILTER (WHERE a.calls > 0)::int AS active_users
+          FROM generate_series((${day}::date - 13), ${day}::date, interval '1 day') AS d(day)
+          LEFT JOIN ai_usage a ON a.day = d.day::date
+          GROUP BY d.day
+          ORDER BY d.day`,
+      ),
     ]);
     const byRole = Object.fromEntries(roles.map((r) => [r.role, r.n])) as Partial<Record<Role, number>>;
     return {
@@ -35,6 +45,7 @@ export async function adminRoutes(app: FastifyInstance) {
       aiCallsToday,
       aiDailyQuota,
       aiProvider: app.ai.name,
+      aiUsageTrend: aiUsageTrend.map((r) => ({ day: r.day, calls: r.calls, activeUsers: r.active_users })),
       pendingBanks: pending.map((b) => toBank(b, request.currentUser)),
     };
   });
@@ -80,11 +91,11 @@ export async function adminRoutes(app: FastifyInstance) {
     },
   );
 
-  app.patch<{ Params: { id: string }; Body: { role: Role } }>(
+  app.patch<{ Params: { id: string }; Body: { role?: Role; banned?: boolean; banReason?: string | null } }>(
     '/users/:id',
-    { schema: { params: idParams, body: roleBody } },
+    { schema: { params: idParams, body: adminUserPatchBody } },
     async (request) => {
-      return app.repo.updateRole(request.currentUser.id, request.params.id, request.body.role);
+      return app.repo.updateUserAdmin(request.currentUser.id, request.params.id, request.body);
     },
   );
 

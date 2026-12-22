@@ -2,11 +2,11 @@ import { DatePipe } from '@angular/common';
 import { Component, computed, inject, input, resource, signal } from '@angular/core';
 import { FormField, FormRoot, form, max, maxLength, min, required } from '@angular/forms/signals';
 import { Router, RouterLink } from '@angular/router';
-import { BankService, CampService } from '../../core/api';
+import { BankService, CampService, RevisionService } from '../../core/api';
 import { ApiError } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { InterviewService } from '../../core/interview.service';
-import { DIFFICULTIES, SCENES, STATUS_LABEL, difficultyLabel, sceneLabel, type Assignment, type Difficulty, type Scene } from '../../core/models';
+import { DIFFICULTIES, REVISION_STATUS_LABEL, SCENES, STATUS_LABEL, difficultyLabel, sceneLabel, type Assignment, type Difficulty, type RevisionRequest, type Scene } from '../../core/models';
 
 interface AssignmentModel {
   title: string;
@@ -39,6 +39,7 @@ const emptyAssignment = (): AssignmentModel => ({
 export class CampDetailPage {
   private readonly camps = inject(CampService);
   private readonly banks = inject(BankService);
+  private readonly revisionsApi = inject(RevisionService);
   private readonly interviews = inject(InterviewService);
   private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
@@ -50,6 +51,18 @@ export class CampDetailPage {
   private readonly coachParams = computed(() => (this.camp.hasValue() && this.isCoach() ? this.id() : undefined));
   protected readonly members = resource({ params: () => this.coachParams(), loader: ({ params }) => this.camps.members(params) });
   protected readonly sessions = resource({ params: () => this.coachParams(), loader: ({ params }) => this.camps.sessions(params) });
+  protected readonly revisions = resource({ params: () => this.coachParams(), loader: ({ params }) => this.revisionsApi.list({ campId: params }) });
+  protected readonly revisionBySession = computed(() => {
+    const map = new Map<string, RevisionRequest>();
+    if (this.revisions.hasValue()) {
+      for (const r of this.revisions.value()) {
+        map.set(r.sourceSessionId, r);
+        if (r.revisionSessionId) map.set(r.revisionSessionId, r);
+      }
+    }
+    return map;
+  });
+  protected readonly revisionStatusLabel = REVISION_STATUS_LABEL;
   protected readonly leaderboard = resource({ params: () => this.id(), loader: ({ params }) => this.camps.leaderboard(params) });
 
   protected readonly scenes = SCENES;

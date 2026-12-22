@@ -1,0 +1,141 @@
+.page {
+  --page: 66rem;
+}
+
+.practice-header,
+nav,
+.feedback h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.practice-header {
+  padding-block: var(--space-3);
+  min-height: 4.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+nav a {
+  font-size: var(--t-sm);
+  text-underline-offset: 4px;
+}
+
+.practice {
+  padding-block: var(--space-7) var(--space-8);
+  overflow-wrap: anywhere;
+}
+
+select.input { width: auto; }
+.pickers { display: flex; gap: var(--space-2); }
+.mobile-focus { display: none; }
+
+.studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  align-items: start;
+  gap: clamp(2rem, 4vw, 3rem);
+}
+
+.cue {
+  margin-bottom: var(--space-4);
+  color: var(--ink-soft);
+}
+
+.cue strong {
+  margin-right: var(--space-3);
+  padding-inline: var(--space-1);
+  color: var(--probe);
+}
+
+.feedback {
+  margin-bottom: var(--space-5);
+}
+
+.feedback h3,
+legend {
+  font-size: var(--t-md);
+  font-weight: 700;
+}
+
+.feedback h3 span,
+.feedback p:last-child,
+aside p {
+  color: var(--graphite);
+  font-size: var(--t-sm);
+  font-weight: 400;
+}
+
+.feedback p { margin-top: var(--space-2); white-space: pre-wrap; }
+
+fieldset,
+legend {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+fieldset p {
+  margin-block: var(--space-2) var(--space-4);
+}
+
+label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 3.25rem;
+  padding-inline: var(--space-3);
+  border-top: 1px solid var(--rule);
+  cursor: pointer;
+}
+
+label:last-child { border-bottom: 1px solid var(--rule); }
+
+label input {
+  accent-color: var(--probe);
+  margin: 0 var(--space-1) 0 0;
+  width: 1rem;
+  height: 1rem;
+}
+
+label strong { margin-left: auto; }
+
+label small {
+  padding-inline: var(--space-1);
+  background: var(--mark-soft);
+  color: var(--ink);
+  font-size: var(--t-xs);
+}
+
+label.selected {
+  background: var(--sheet);
+  box-shadow: inset 3px 0 var(--probe);
+  color: var(--probe);
+  font-weight: 600;
+}
+
+fieldset:disabled label { cursor: default; }
+fieldset:enabled label:hover { color: var(--probe); }
+.about { margin-top: var(--space-5); }
+
+@media (min-width: 921px) and (min-height: 560px) {
+  aside { position: sticky; top: var(--space-5); }
+}
+
+@media (max-width: 920px) {
+  .studio { grid-template-columns: minmax(0, 1fr); }
+  .mobile-focus { display: block; }
+  fieldset { display: none; }
+  .about { margin-top: 0; }
+}
+
+@media (max-width: 680px) {
+  .practice { padding-top: var(--space-5); }
+  nav .btn { padding-inline: var(--space-2); }
+  .page-head { gap: var(--space-3); margin-bottom: var(--space-4); }
+  .pickers { width: 100%; }
+  select.input { flex: 1 1 auto; min-width: 0; font-size: var(--t-sm); }
+}

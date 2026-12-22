@@ -23,7 +23,19 @@ interface Streaming {
   text: string;
 }
 
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+
 const MAX_ANSWER = 4000;
+const DRAFT_PREFIX = 'mockmate:draft:';
 
 @Component({
   selector: 'mm-interview',
@@ -46,8 +58,13 @@ export class InterviewPage implements OnInit {
   protected readonly loadError = signal<string | null>(null);
   protected readonly actionError = signal<{ message: string; resetsAt: number | null } | null>(null);
   protected readonly draft = signal('');
+  protected readonly draftRestored = signal(false);
+  protected readonly voiceSupported = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window);
+  protected readonly listening = signal(false);
+  protected readonly voiceInterim = signal('');
   protected readonly evaluating = signal(false);
   protected readonly now = signal(Date.now());
+  private recognition: SpeechRecognitionLike | null = null;
 
   protected readonly maxAnswer = MAX_ANSWER;
   protected readonly sceneLabel = sceneLabel;
@@ -105,12 +122,111 @@ export class InterviewPage implements OnInit {
   }
 
   ngOnInit() {
+    this.restoreDraft();
     const timer = setInterval(() => this.tick(), 1000);
     this.destroyRef.onDestroy(() => {
       clearInterval(timer);
+      this.stopVoice();
       this.abort.abort();
     });
     void this.load();
+  }
+
+  protected updateDraft(value: string) {
+    this.draft.set(value);
+    this.draftRestored.set(false);
+    this.persistDraft(value);
+  }
+
+  private draftKey() {
+    return `${DRAFT_PREFIX}${this.id()}`;
+  }
+
+  private restoreDraft() {
+    try {
+      const saved = localStorage.getItem(this.draftKey());
+      if (saved) {
+        this.draft.set(saved);
+        this.draftRestored.set(true);
+      }
+    } catch {
+      /* 隐私模式或存储受限时忽略 */
+    }
+  }
+
+  private persistDraft(value: string) {
+    try {
+      if (value.trim()) localStorage.setItem(this.draftKey(), value);
+      else localStorage.removeItem(this.draftKey());
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private clearDraft() {
+    this.draft.set('');
+    this.draftRestored.set(false);
+    try {
+      localStorage.removeItem(this.draftKey());
+    } catch {
+      /* ignore */
+    }
+  }
+
+  protected toggleVoice() {
+    if (this.listening()) {
+      this.stopVoice();
+      return;
+    }
+    if (!this.voiceSupported || !this.awaitingAnswer()) return;
+    const ctor = (window as unknown as Record<string, new () => SpeechRecognitionLike>)['SpeechRecognition']
+      ?? (window as unknown as Record<string, new () => SpeechRecognitionLike>)['webkitSpeechRecognition'];
+    if (!ctor) return;
+    try {
+      const rec = new ctor();
+      rec.lang = 'zh-CN';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (event) => {
+        let finalText = '';
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const chunk = event.results[i][0]?.transcript ?? '';
+          if (event.results[i].isFinal) finalText += chunk;
+          else interim += chunk;
+        }
+        this.voiceInterim.set(interim);
+        if (finalText) {
+          const next = (this.draft() + finalText).slice(0, MAX_ANSWER);
+          this.updateDraft(next);
+        }
+      };
+      rec.onerror = () => {
+        this.stopVoice();
+      };
+      rec.onend = () => {
+        this.listening.set(false);
+        this.voiceInterim.set('');
+        this.recognition = null;
+      };
+      this.recognition = rec;
+      this.listening.set(true);
+      rec.start();
+    } catch {
+      this.stopVoice();
+    }
+  }
+
+  private stopVoice() {
+    const rec = this.recognition;
+    this.recognition = null;
+    this.listening.set(false);
+    this.voiceInterim.set('');
+    try {
+      rec?.stop();
+    } catch {
+      /* ignore */
+    }
   }
 
   protected async load(autoAdvance = true) {
@@ -151,7 +267,7 @@ export class InterviewPage implements OnInit {
         (e) => {
           if (e.type === 'answer') {
             this.turns.update((ts) => [...ts, e.turn]);
-            this.draft.set('');
+            this.clearDraft();
           } else if (e.type === 'meta') {
             this.streaming.set({ kind: e.kind, questionIndex: e.questionIndex, text: '' });
           } else if (e.type === 'delta') {
@@ -177,6 +293,7 @@ export class InterviewPage implements OnInit {
 
   protected submit() {
     if (!this.canSubmit()) return;
+    this.stopVoice();
     void this.advance(this.draft().trim());
   }
 
@@ -229,6 +346,7 @@ export class InterviewPage implements OnInit {
     if (!confirm('放弃这场面试？放弃后不会生成报告。')) return;
     try {
       await this.api.cancel(this.id());
+      this.clearDraft();
       await this.router.navigateByUrl('/app');
     } catch (err) {
       this.showActionError(err);

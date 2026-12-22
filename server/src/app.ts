@@ -12,6 +12,8 @@ import { AUTH_COOKIE, authRoutes } from './routes/auth.ts';
 import { bankRoutes } from './routes/banks.ts';
 import { campRoutes } from './routes/camps.ts';
 import { materialRoutes } from './routes/materials.ts';
+import { noteRoutes } from './routes/notes.ts';
+import { revisionRoutes } from './routes/revisions.ts';
 import { sessionRoutes } from './routes/sessions.ts';
 import { statsRoutes } from './routes/stats.ts';
 
@@ -85,6 +87,10 @@ export async function buildApp(opts: AppOptions) {
     }
     const row = await app.repo.findUserById(request.user.sub);
     if (!row) throw errors.unauthorized();
+    if (row.banned_at) {
+      const reason = (row.ban_reason as string | null)?.trim();
+      throw new AppError(403, 'ACCOUNT_BANNED', reason ? `账号已被封禁：${reason}` : '账号已被管理员封禁');
+    }
     request.currentUser = { id: row.id as string, email: row.email as string, nickname: row.nickname as string, role: row.role as Role };
   });
 
@@ -139,6 +145,8 @@ export async function buildApp(opts: AppOptions) {
   await app.register(bankRoutes, { prefix: '/api' });
   await app.register(campRoutes, { prefix: '/api/camps' });
   await app.register(materialRoutes, { prefix: '/api/materials' });
+  await app.register(noteRoutes, { prefix: '/api/review-notes' });
+  await app.register(revisionRoutes, { prefix: '/api/revisions' });
   await app.register(adminRoutes, { prefix: '/api/admin' });
 
   return app;

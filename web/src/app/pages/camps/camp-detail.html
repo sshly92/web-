@@ -243,6 +243,9 @@
               <span class="row-score serif" [class.none]="session.totalScore === null">{{ session.totalScore ?? '–' }}</span>
               <div class="row-main">
                 <strong>{{ session.nickname }}</strong>
+                @if (revisionBySession().get(session.sessionId); as rev) {
+                  <span class="tag tag-probe">{{ revisionStatusLabel[rev.status] }}</span>
+                }
                 <p class="meta">{{ session.assignmentTitle }}，{{ session.createdAt | date: 'M月d日 HH:mm' }}</p>
               </div>
               @if (session.totalScore !== null) {

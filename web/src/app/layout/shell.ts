@@ -306,9 +306,10 @@ export class Shell {
   protected readonly nav = computed<NavItem[]>(() => [
     { path: '/app', label: '练习台', exact: true },
     { path: '/app/new', label: '新建面试' },
+    { path: '/app/notes', label: '复盘本' },
+    { path: '/app/banks', label: '题库' },
     { path: '/app/camps', label: '训练营' },
     { path: '/app/materials', label: '材料库' },
-    ...(this.auth.isCoach() ? [{ path: '/app/banks', label: '题库' }] : []),
     ...(this.auth.isAdmin() ? [{ path: '/app/admin', label: '管理' }] : []),
   ]);
 

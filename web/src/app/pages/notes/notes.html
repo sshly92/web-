@@ -1,0 +1,160 @@
+<header class="head">
+  <div>
+    <h1 class="serif">复盘本</h1>
+    <p class="sub">从面试报告中收藏值得反复打磨的题目，记录私密复盘笔记，仅自己可见。</p>
+  </div>
+  <dl class="summary-counts" aria-label="复盘统计">
+    <div>
+      <dt>全部收藏</dt>
+      <dd class="serif">{{ counts().total }}</dd>
+    </div>
+    <div>
+      <dt>待复盘</dt>
+      <dd class="serif">{{ counts().pending }}</dd>
+    </div>
+    <div>
+      <dt>已掌握</dt>
+      <dd class="serif">{{ counts().mastered }}</dd>
+    </div>
+  </dl>
+</header>
+
+<section class="filters" aria-label="筛选条件">
+  <div class="filter-group" role="group" aria-label="按场景筛选">
+    <button type="button" class="chip" [class.active]="sceneFilter() === ''" (click)="setScene('')">全部场景</button>
+    @for (s of scenes; track s.value) {
+      <button type="button" class="chip" [class.active]="sceneFilter() === s.value" (click)="setScene(s.value)">{{ s.label }}</button>
+    }
+  </div>
+  <div class="filter-group" role="group" aria-label="按状态筛选">
+    <button type="button" class="chip" [class.active]="statusFilter() === ''" (click)="setStatus('')">全部状态</button>
+    <button type="button" class="chip" [class.active]="statusFilter() === 'pending'" (click)="setStatus('pending')">待复盘</button>
+    <button type="button" class="chip" [class.active]="statusFilter() === 'mastered'" (click)="setStatus('mastered')">已掌握</button>
+  </div>
+</section>
+
+@if (feedback(); as fb) {
+  <div class="fb" [class.banner]="fb.error" [class.notice]="!fb.error" [attr.role]="fb.error ? 'alert' : 'status'">
+    <span>{{ fb.message }}</span>
+    @if (activeSessionId(); as activeId) {
+      <a class="inline-link" [routerLink]="['/interview', activeId]">去继续进行中的面试</a>
+    }
+  </div>
+}
+
+@if (list.isLoading()) {
+  <p class="state loading-skeleton" aria-busy="true" role="status">正在加载复盘本…</p>
+} @else if (list.error()) {
+  <div class="state">
+    <p class="banner" role="alert">{{ errorMessage(list.error()) }}</p>
+    <button type="button" class="btn btn-ghost" (click)="list.reload()">重试</button>
+  </div>
+} @else if (items().length === 0) {
+  <div class="empty">
+    @if (counts().total === 0) {
+      <h2 class="serif">还没有收藏题目</h2>
+      <p>完成一次模拟面试后，在报告页的任意题目下点击「收藏到复盘本」，就能把原题、回答亮点与改进笔记归档到这里。</p>
+      <a class="btn" routerLink="/app">回到练习台</a>
+    } @else {
+      <h2 class="serif">当前筛选下没有题目</h2>
+      <p>试试切换场景或掌握状态查看其他收藏。</p>
+      <button type="button" class="btn btn-ghost" (click)="setScene(''); setStatus('')">查看全部</button>
+    }
+  </div>
+} @else {
+  <ol class="note-list">
+    @for (item of items(); track item.id) {
+      <li class="note-card" [class.mastered]="item.status === 'mastered'">
+        <div class="note-head">
+          <span class="pill" [class.mastered]="item.status === 'mastered'">{{ statusLabel[item.status] }}</span>
+          <span class="meta">{{ sceneLabel(item.scene) }} · {{ item.position }} · {{ difficultyLabel(item.difficulty) }}</span>
+          @if (item.followups) {
+            <span class="probe-tag">被追问 {{ item.followups }} 次</span>
+          }
+          @if (item.score !== null) {
+            <span class="score serif" [attr.aria-label]="'原得分 ' + item.score">{{ item.score }} 分</span>
+          }
+        </div>
+
+        <p class="question serif">{{ item.question }}</p>
+
+        @if (item.answers.length) {
+          <details class="orig-answer">
+            <summary>查看当时的回答与 AI 点评</summary>
+            <div class="orig-body">
+              @for (round of item.rounds; track $index) {
+                @if ($index) { <p class="follow-up serif"><strong>追问 {{ $index }}</strong>　{{ round.prompt }}</p> }
+                <p class="answer">@for (seg of round.previous; track $index) {<span [class.mark]="seg.marked">{{ seg.text }}</span>} @empty {当时未作答}</p>
+              }
+              @if (item.comment) {
+                <p class="ai-comment">AI 点评：{{ item.comment }}</p>
+              }
+            </div>
+          </details>
+        }
+
+        @if (editingId() === item.id) {
+          <form class="editor form-grid" [formRoot]="editForm" novalidate>
+            <label class="field">
+              <span class="field-label">复盘笔记</span>
+              <textarea class="input" rows="4" placeholder="记录下次回答的思路、补充数据或结构…" [formField]="editForm.note"></textarea>
+              @for (error of editForm.note().errors(); track error.kind) { <span class="field-error">{{ error.message }}</span> }
+            </label>
+            <label class="field status-select">
+              <span class="field-label">掌握状态</span>
+              <select class="input" [formField]="editForm.status">
+                <option value="pending">待复盘</option>
+                <option value="mastered">已掌握</option>
+              </select>
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn" [disabled]="busyId() === item.id || editForm().submitting()">保存修改</button>
+              <button type="button" class="btn btn-ghost" (click)="cancelEdit()">取消</button>
+            </div>
+          </form>
+        } @else {
+          <div class="personal-note">
+            <span class="note-label">我的复盘</span>
+            @if (item.note) {
+              <p>{{ item.note }}</p>
+            } @else {
+              <p class="muted">还没有写复盘笔记，点击下方「编辑笔记」补充要点。</p>
+            }
+          </div>
+        }
+
+        <div class="card-foot">
+          <span class="updated">
+            更新于 <time [attr.datetime]="item.updatedAt">{{ item.updatedAt | date: 'M月d日 HH:mm' }}</time>
+            @if (item.replayCount > 0 && item.latestReplaySessionId) {
+              · 已重练 {{ item.replayCount }} 次（最近
+              <a class="inline-link" [routerLink]="['/app/report', item.latestReplaySessionId]">{{ item.latestReplayScore }} 分</a>）
+            }
+          </span>
+          <div class="actions">
+            <button type="button" class="btn" [disabled]="busyId() === item.id" (click)="startReplay(item)">
+              {{ busyId() === item.id ? '准备中…' : '单题重练' }}
+            </button>
+            <a class="btn btn-ghost" [routerLink]="['/practice/report', item.sessionId, item.questionIndex]">原题口述重练</a>
+            <button type="button" class="btn btn-ghost" [disabled]="busyId() === item.id" (click)="toggleStatus(item)">
+              {{ item.status === 'mastered' ? '恢复待复盘' : '标为已掌握' }}
+            </button>
+            <button type="button" class="btn btn-quiet" (click)="startEdit(item)">
+              {{ editingId() === item.id ? '收起编辑' : '编辑笔记' }}
+            </button>
+            <a class="btn btn-quiet" [routerLink]="['/app/report', item.sessionId]">打开原报告</a>
+            <button type="button" class="btn btn-quiet danger" [disabled]="busyId() === item.id" (click)="remove(item)">移除</button>
+          </div>
+        </div>
+      </li>
+    }
+  </ol>
+
+  @if (totalPages() > 1) {
+    <nav class="pagination" aria-label="翻页">
+      <button type="button" class="btn btn-ghost" [disabled]="page() <= 1" (click)="page.set(page() - 1)">上一页</button>
+      <span class="meta">第 {{ page() }} / {{ totalPages() }} 页</span>
+      <button type="button" class="btn btn-ghost" [disabled]="page() >= totalPages()" (click)="page.set(page() + 1)">下一页</button>
+    </nav>
+  }
+}

@@ -1,0 +1,102 @@
+@let q = exercise();
+@let rules = rubric();
+<section class="sheet" aria-labelledby="prompt">
+  <div class="question">
+    <div class="byline">
+      <span [class.probe]="index() && !reviewing()">{{ reviewing() ? '本题复盘' : label(index()) }}</span>
+      <span>{{ q.topic }}</span>
+      @if (!answers().length) { <ng-content select="[beforeAnswer]" /> }
+    </div>
+    <h2 class="serif" id="prompt" tabindex="-1" #prompt>{{ q.rounds[reviewing() ? 0 : index()].prompt }}</h2>
+    @if (reviewing() && !compare()) {
+      <p class="probe-text serif"><strong>追问</strong>{{ q.rounds[1].prompt }}</p>
+    } @else if (index() && !reviewing()) {
+      <p class="context">上一问　{{ q.rounds[index() - 1].prompt }}</p>
+    } @else if (!answers().length) {
+      <div class="duration">
+        <div role="group" aria-label="主问题时长">
+          @for (seconds of durations; track seconds) {
+            <button type="button" [disabled]="busy()" [attr.aria-pressed]="duration() === seconds"
+              (click)="duration.set(seconds)">{{ seconds }} 秒</button>
+          }
+        </div>
+        @if (q.rounds.length > 1) {
+          <span>{{ q.rounds.length === 2 ? '追问' : '每次追问' }} {{ duration() / 2 }} 秒</span>
+        }
+      </div>
+    }
+  </div>
+
+  @if (answers().length === index()) {
+    <mm-practice-timer [questionId]="q.id" [limit]="index() ? duration() / 2 : duration()"
+      (busyChange)="busy.set($event)" (completed)="complete($event)" />
+  } @else {
+    <div class="results">
+      <div class="takes" aria-live="polite">
+        @for (answer of answers(); track answer; let i = $index) {
+          @let title = label(i);
+          <div class="take">
+            <p>
+              <strong>{{ title }}</strong>
+              <span>{{ clockText(answer.seconds) }} / {{ clockText(answer.limit) }}</span>
+              @if (answer.reason === 'timeout') { <span>时间到</span> }
+              @if (answer.reason === 'hidden') { <span>切到后台，录音已结束</span> }
+              @if (!answer.url) { <span>仅计时</span> }
+            </p>
+            @if (compare() && i && reviewing()) {
+              <p class="probe-text serif">{{ q.rounds[i].prompt }}</p>
+            }
+            @if (answer.url) {
+              <div class="playback">
+                <audio controls preload="metadata" [src]="answer.url" [attr.aria-label]="title + '录音'"
+                  #player (play)="pauseAudio(player)"></audio>
+                <a [href]="answer.url" [download]="answer.filename">下载{{ title }}录音</a>
+              </div>
+            }
+            @if (compare() && reviewing()) {
+              <details class="previous">
+                <summary>对照{{ title }}的原回答</summary>
+                <p>@for (s of q.rounds[i].previous; track $index) {<span [class.mark]="s.marked">{{ s.text }}</span>} @empty {当时未作答}</p>
+              </details>
+            }
+          </div>
+        }
+      </div>
+      @if (reviewing()) {
+        <section class="review" aria-labelledby="review-title">
+          <ng-content select="[reviewIntro]" />
+          <h3 id="review-title">对照回答自评 <span>{{ checked().length }} / {{ rules.checks.length }}</span></h3>
+          @for (checkItem of rules.checks; track checkItem) {
+            <label>
+              <input type="checkbox" [checked]="checked().includes(checkItem)" (change)="check(checkItem)" />
+              {{ checkItem }}
+            </label>
+          }
+          <p class="focus"><strong>作答要点</strong>{{ rules.focus }}</p>
+          <p class="advice" role="status">
+            @if (checked().length === rules.checks.length) {
+              三项都讲到了。可以试着把回答说得更简洁。
+            } @else {
+              勾选你已讲到的细节，再练时优先补上漏掉的部分。
+            }
+          </p>
+          <ng-content select="[afterReview]" />
+        </section>
+      } @else {
+        <p class="advice">{{ label(index()) }}已答完。准备好后再看追问，点击计时才开始倒数。</p>
+      }
+      <div class="actions">
+        @if (reviewing()) {
+          @if (hasNext()) { <button type="button" class="btn" (click)="next.emit()">下一题</button> }
+          @if (q.rounds.length > 1) {
+            <button type="button" class="btn btn-ghost" (click)="restart(true)">重练追问</button>
+          }
+        } @else {
+          <button type="button" class="btn" (click)="followUp()">{{ index() ? '查看下一条追问' : '查看追问' }}</button>
+        }
+        <button type="button" class="btn btn-ghost" (click)="restart()">重练本题</button>
+      </div>
+      @if (hasAudio()) { <p class="advice">换题、重练或离开前，请先下载想保留的录音。</p> }
+    </div>
+  }
+</section>

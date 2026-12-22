@@ -2,41 +2,18 @@
 
 《Web 应用技术》课程项目。技术栈为 Angular 22、Fastify 5、TypeScript、PostgreSQL 16 和 Drizzle ORM。
 
-目前可本地运行，包含：
-
-- 注册、登录、退出（JWT 放在 HttpOnly Cookie）
-- 新建面试：技术面试、HR 面试、项目答辩三种场景，可选难度、题数和背景材料
-- 面试间：面试官的话通过 SSE 逐字流式输出，由服务端决定追问、换题或收尾。支持暂停、继续和超时提示。
-- 评估报告：五维雷达图、逐题点评，并用荧光笔标出回答中说得好的句子
-- 练习台：统计、成长曲线、分页的练习记录，以及"继续未完成面试"的入口
-- 题库：教练维护题目和参考要点，管理员审核公开题库，学员可在新建面试时选择可用题库
-- 训练营：教练发布任务并点评面试报告，学员凭邀请码加入并查看排行榜
-- 管理后台：用户角色、题库审核、平台统计、AI 每日额度和审计日志
-- 账号设置：更新昵称、目标岗位和密码
-- 材料库：上传 PDF、Markdown 或 TXT，预览提取文字和技能词，在新建面试时选择使用
+- 访客可打开[面试准备指南](http://localhost:4200/guide)写作答草稿，也可以进入[限时口述练习](http://localhost:4200/practice)，从 18 道场景题中挑题练习、录音回听并逐项自评。录音留在当前页面，换题或离开前可自行下载。
+- [岗位专项练习](http://localhost:4200/jobs)另有 24 道情境题，覆盖前端开发、后端开发、测试开发、数据分析、产品经理和运营。每题附追问、示例回答和三条自评标准。可在本机标记已练，或带着岗位和场景新建 AI 面试。
+- 学员可上传材料，练习技术面试、HR 面试或项目答辩。面试支持 SSE 提问与追问、暂停和恢复。完成后可查看五维报告、逐题点评及历史成绩。
+- 查看自己的面试报告或[复盘本](http://localhost:4200/app/notes)时，可以点「原题口述重练」按原有问答顺序再练一次，对照原回答补写笔记。口述重练不消耗 AI 额度。需要新的 AI 评分时，选择复盘本里的「单题重练」。
+- 教练负责题库、训练营任务和报告点评。管理员负责用户角色、题库审核、AI 每日额度及审计日志。
 
 ## 目录
 
-```
-mockmate/
-├── server/            Fastify API
-│   ├── src/
-│   │   ├── ai/        AI Provider 抽象：mock.ts（默认）与 openai.ts（OpenAI 兼容接口）
-│   │   ├── interview/ 面试状态机（纯函数，便于测试）
-│   │   ├── routes/    认证、会话、统计、题库、训练营、材料与管理
-│   │   ├── schemas.ts 请求与 AI 输出的 JSON Schema
-│   │   ├── db.ts      PostgreSQL 连接与迁移入口
-│   │   └── db-schema.ts  Drizzle 表结构
-│   ├── drizzle/       PostgreSQL 迁移文件
-│   └── test/          接口测试（node:test + fastify.inject）
-├── web/               Angular 前端
-│   └── src/app/
-│       ├── core/      模型、API 服务、守卫、错误类型
-│       ├── shared/    雷达图、曲线、Logo
-│       ├── layout/    登录后的外壳
-│       └── pages/     landing / auth / dashboard / new-interview / interview / report
-└── deploy/            Nginx 配置示例
-```
+- `server/` 后端 API、数据库迁移和接口测试。
+- `web/` Angular 前端和 Playwright 测试。
+- `deploy/` Nginx 配置。
+- `docs/` 开题报告和开发记录。
 
 ## 本地运行
 
@@ -75,55 +52,25 @@ npm start
 
 后端集成测试使用真实 PostgreSQL。`TEST_DATABASE_URL` 应指向专用测试库，测试账号需要 `CREATEDB`，用于创建和清理各用例的隔离库。
 
-```bash
-cd server && npm run typecheck && npm test   # 接口测试：认证、401/403/404/409、完整面试流程、AI 输出校验失败返回 502
-cd web && npx ng build && npx ng test --watch=false
+从项目根目录运行以下命令。
+
+```powershell
+cd server
+npm run typecheck
+npm test
+cd ../web
+npm run build
+npm test -- --watch=false
 ```
 
 浏览器测试在生成前端生产构建后运行 `npm run test:e2e`。测试使用 Mock AI 和独立 PostgreSQL 数据库。设置 `MOCKMATE_E2E_ORIGIN` 可对启动后的测试环境运行同一套用例。 [E2E 记录](docs/开发记录/08-E2E测试与CI.md)
 
-## 接口一览
-
-| Method | URI | 说明 |
-|---|---|---|
-| POST | `/api/auth/register` | 注册，201；邮箱重复返回 409 |
-| POST | `/api/auth/login` | 登录；密码错误返回 401 |
-| POST | `/api/auth/logout` | 退出，204 |
-| GET | `/api/me` | 当前用户 |
-| GET | `/api/me/stats` | 统计与成长曲线 |
-| PATCH | `/api/admin/ai-quota` | 管理员更新每日 AI 额度，提交 `{ "aiDailyQuota": 120 }` |
-| POST | `/api/sessions` | 新建面试，201；已有进行中的面试返回 409 |
-| POST | `/api/materials` | 上传一份材料，201；表单字段 `type` 和 `file` |
-| GET | `/api/materials?page=&pageSize=` | 分页列出自己的材料和技能词 |
-| GET | `/api/materials/:id` | 查看自己材料的文字和技能词 |
-| DELETE | `/api/materials/:id` | 删除自己的材料，204 |
-| GET | `/api/sessions?status=&page=&pageSize=` | 我的面试列表 |
-| GET | `/api/sessions/:id` | 详情与对话记录；他人的返回 403 |
-| PATCH | `/api/sessions/:id` | `{ action: "pause" \| "resume" \| "finish" \| "cancel" }` |
-| POST | `/api/sessions/:id/advance` | 提交回答并以 SSE 返回面试官下一句：`answer` → `meta` → `delta`… → `done` / `error` |
-| POST | `/api/sessions/:id/report` | 生成报告，201；AI 输出不符合 Schema 时返回 502 |
-| GET | `/api/sessions/:id/report` | 获取报告 |
-
-所有错误统一为：
-
-```json
-{ "error": { "code": "SESSION_ALREADY_IN_PROGRESS", "message": "…", "details": [], "requestId": "req-…" } }
-```
-
-### 面试暂停与超时
-
-`SESSION_TIMEOUT_MINUTES` 设置新场次的可用时长，默认 60 分钟。场次 API 返回 `deadlineAt`、`pausedAt` 和 `timedOut`。暂停期间不计时，调用 `/advance` 返回 `409 SESSION_PAUSED`，继续面试后按暂停前的剩余时间计时。同一账号已有进行中的面试时，恢复另一场暂停的面试会返回 `409`。
-
-查询详情、列出场次或进行面试操作时，后端会检查超时。已提交过回答的场次进入 `evaluating`，可根据保留的回答生成报告。没有回答的场次进入 `cancelled`。如果已有一轮生成正在进行，后端允许该轮写完，再检查截止时间。
-
-### 材料与面试
-
-上传使用 `multipart/form-data`，`type` 取 `resume`（简历）或 `readme`（项目材料），`file` 为 PDF、UTF-8 Markdown 或 TXT。单文件最多 5 MiB，PDF 最多 12 页，需要包含可提取的文字。后端保存提取后的前 24,000 字和技能词，浏览、删除均限本人。
-
-新建面试时传入上传结果的 `materialId`，后端会把至多 6,000 字存为该场面试的背景快照。直接填写 `material` 的方式也可继续使用，每场选择一种即可。删除资料库里的文件记录后，已有面试仍使用创建时保存的快照。启用外部模型时，面试请求会把该文本作为提问背景发送给模型。
-
 ## 容器部署与交付
+
+[下载第 21 步部署交接包](deploy/MockMate-Deploy-21.zip)，解压后先阅读 `README.md`。包内包含应用源码、部署指南、虚构简历和待填写的验收回执，不含本地数据库或登录凭据。
+
+交给组员部署时，请先看[交接说明](docs/开发记录/部署交接说明.md)和[服务器首次部署指南](docs/开发记录/服务器首次部署指南.md)，使用[验收回执](docs/开发记录/部署验收回执.md)记录实测。重新打包时，在项目根目录运行 `python deploy/package.py ../MockMate-Deploy-21.zip`，输出文件需使用尚不存在的名称。ZIP 包含当前工作目录下的应用源码、构建配置、预检脚本、说明和虚构简历。
 
 根目录复制 `.env.example` 为 `.env` 并设置容器凭据，然后运行 `docker compose up --build --wait`。默认入口是 `http://127.0.0.1:8080`。[Docker 配置](docs/开发记录/06-Docker构建与编排.md) · [HTTPS 配置](docs/开发记录/07-Nginx与HTTPS.md)
 
-[实施路线图](docs/开发记录/00-实施路线图.md) · [系统设计](docs/开发记录/系统设计.md) · [API Contract](docs/开发记录/API-Contract.md) · [测试报告](docs/开发记录/测试报告.md)
+[实施路线图](docs/开发记录/00-实施路线图.md) · [系统设计](docs/开发记录/系统设计.md) · [API Contract](docs/开发记录/API-Contract.md) · [测试报告](docs/开发记录/测试报告.md) · [课程开题报告](docs/MockMate开题报告.md)

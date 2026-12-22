@@ -6,6 +6,12 @@
   flex-wrap: wrap;
 }
 
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 h1 {
   font-size: var(--t-2xl);
 }
@@ -261,6 +267,146 @@ h2 {
   margin-bottom: var(--space-2);
 }
 
+/* 同类对比与筛选 */
+.cohort-bar,
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.chip {
+  padding: 0.25rem var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--graphite);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.chip.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
+.compare-box {
+  margin-top: var(--space-5);
+  padding: var(--space-4);
+  background: var(--sheet);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius-m);
+}
+
+.compare-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--rule-soft);
+}
+
+.compare-title {
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
+
+.compare-sub {
+  margin-top: var(--space-1);
+  font-size: var(--t-xs);
+  color: var(--graphite);
+}
+
+.compare-sub a {
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
+
+.delta-badge {
+  padding: 0.2rem var(--space-3);
+  border-radius: var(--radius-s);
+  background: var(--paper-deep);
+  color: var(--graphite);
+  font-size: var(--t-xs);
+  font-weight: 700;
+}
+
+.delta-badge.up {
+  background: var(--mark);
+  color: var(--ink);
+}
+
+.delta-badge.down {
+  background: #fbe9eb;
+  color: var(--live);
+}
+
+.compare-dims {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+
+.compare-dims li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px dashed var(--rule-soft);
+  font-size: var(--t-xs);
+}
+
+.c-label {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.c-scores {
+  color: var(--graphite);
+}
+
+.c-delta {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.c-delta.up {
+  color: var(--ok);
+}
+
+.c-delta.down {
+  color: var(--live);
+}
+
+.compare-note,
+.compare-single {
+  margin-top: var(--space-3);
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+
 .pager {
   display: flex;
   align-items: center;
@@ -287,6 +433,15 @@ h2 {
 .side-block h2 {
   font-size: var(--t-sm);
   margin-bottom: var(--space-3);
+}
+
+.job-practice p { font-size: var(--t-sm); color: var(--graphite); }
+.job-practice a {
+  display: inline-block;
+  margin-top: var(--space-2);
+  font-weight: 600;
+  color: var(--probe);
+  text-underline-offset: 4px;
 }
 
 .side-note {

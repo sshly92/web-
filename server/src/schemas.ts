@@ -1,4 +1,4 @@
-import { MAX_AI_DAILY_QUOTA, MAX_ANSWER_CHARS, MAX_BACKGROUND_CHARS, SESSION_ACTIONS, SESSION_STATUSES } from './domain.ts';
+import { MAX_AI_DAILY_QUOTA, MAX_ANSWER_CHARS, MAX_BACKGROUND_CHARS, MAX_REVIEW_NOTE_CHARS, MAX_REVISION_INSTRUCTION_CHARS, REVIEW_NOTE_STATUSES, REVISION_STATUSES, SESSION_ACTIONS, SESSION_MODES, SESSION_STATUSES } from './domain.ts';
 
 const errorResponse = {
   type: 'object',
@@ -76,11 +76,16 @@ const sceneProp = { type: 'string', enum: ['tech', 'hr', 'defense'] } as const;
 const difficultyProp = { type: 'string', enum: ['junior', 'middle', 'senior'] } as const;
 const questionCountProp = { type: 'integer', minimum: 3, maximum: 8 } as const;
 
-/** 两种创建方式：自定义参数（可选题库），或直接领取训练营任务 */
+/** 四种创建方式：自定义参数（可选题库）、领取训练营任务、单题重练、或响应教练复练任务 */
 export const createSessionBody = {
   type: 'object',
   additionalProperties: false,
-  anyOf: [{ required: ['assignmentId'] }, { required: ['scene', 'position', 'difficulty', 'questionCount'] }],
+  anyOf: [
+    { required: ['assignmentId'] },
+    { required: ['reviewNoteId'] },
+    { required: ['revisionRequestId'] },
+    { required: ['scene', 'position', 'difficulty', 'questionCount'] },
+  ],
   properties: {
     scene: sceneProp,
     position: { type: 'string', minLength: 1, maxLength: 40 },
@@ -90,6 +95,8 @@ export const createSessionBody = {
     materialId: { type: 'string', minLength: 1, maxLength: 64 },
     bankId: { type: 'string', minLength: 1, maxLength: 64 },
     assignmentId: { type: 'string', minLength: 1, maxLength: 64 },
+    reviewNoteId: { type: 'string', minLength: 1, maxLength: 64 },
+    revisionRequestId: { type: 'string', minLength: 1, maxLength: 64 },
   },
 } as const;
 
@@ -135,6 +142,20 @@ export const questionPatchBody = {
   additionalProperties: false,
   minProperties: 1,
   properties: questionBody.properties,
+} as const;
+
+export const questionBatchBody = {
+  type: 'object',
+  required: ['items'],
+  additionalProperties: false,
+  properties: {
+    items: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 50,
+      items: questionBody,
+    },
+  },
 } as const;
 
 export const bankListQuery = {
@@ -202,11 +223,16 @@ export const aiQuotaBody = {
   properties: { aiDailyQuota: { type: 'integer', minimum: 0, maximum: MAX_AI_DAILY_QUOTA } },
 } as const;
 
-export const roleBody = {
+export const adminUserPatchBody = {
   type: 'object',
-  required: ['role'],
+  minProperties: 1,
+  anyOf: [{ required: ['role'] }, { required: ['banned'] }],
   additionalProperties: false,
-  properties: { role: { type: 'string', enum: ['student', 'coach', 'admin'] } },
+  properties: {
+    role: { type: 'string', enum: ['student', 'coach', 'admin'] },
+    banned: { type: 'boolean' },
+    banReason: { type: ['string', 'null'], maxLength: 120 },
+  },
 } as const;
 
 export const reviewBody = {
@@ -244,8 +270,20 @@ export const listQuery = {
   additionalProperties: false,
   properties: {
     status: { type: 'string', enum: SESSION_STATUSES },
+    scene: sceneProp,
+    mode: { type: 'string', enum: SESSION_MODES },
     page: { type: 'integer', minimum: 1, default: 1 },
     pageSize: { type: 'integer', minimum: 1, maximum: 50, default: 10 },
+  },
+} as const;
+
+export const statsQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    scene: sceneProp,
+    difficulty: difficultyProp,
+    position: { type: 'string', maxLength: 40 },
   },
 } as const;
 
@@ -255,6 +293,63 @@ export const materialsListQuery = {
   properties: {
     page: { type: 'integer', minimum: 1, maximum: 100_000, default: 1 },
     pageSize: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+  },
+} as const;
+
+const reviewNoteStatusProp = { type: 'string', enum: REVIEW_NOTE_STATUSES } as const;
+
+export const reviewNoteCreateBody = {
+  type: 'object',
+  required: ['sessionId', 'questionIndex'],
+  additionalProperties: false,
+  properties: {
+    sessionId: { type: 'string', minLength: 1, maxLength: 64 },
+    questionIndex: { type: 'integer', minimum: 1, maximum: 50 },
+    note: { type: 'string', maxLength: MAX_REVIEW_NOTE_CHARS },
+    status: reviewNoteStatusProp,
+  },
+} as const;
+
+export const reviewNotePatchBody = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    note: { type: 'string', maxLength: MAX_REVIEW_NOTE_CHARS },
+    status: reviewNoteStatusProp,
+  },
+} as const;
+
+export const reviewNotesListQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    scene: sceneProp,
+    status: reviewNoteStatusProp,
+    sessionId: { type: 'string', minLength: 1, maxLength: 64 },
+    page: { type: 'integer', minimum: 1, maximum: 100_000, default: 1 },
+    pageSize: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+  },
+} as const;
+
+export const revisionCreateBody = {
+  type: 'object',
+  required: ['sourceSessionId', 'instruction'],
+  additionalProperties: false,
+  properties: {
+    sourceSessionId: { type: 'string', minLength: 1, maxLength: 64 },
+    instruction: { type: 'string', minLength: 4, maxLength: MAX_REVISION_INSTRUCTION_CHARS },
+  },
+} as const;
+
+export const revisionListQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    campId: { type: 'string', minLength: 1, maxLength: 64 },
+    status: { type: 'string', enum: REVISION_STATUSES },
+    page: { type: 'integer', minimum: 1, maximum: 100_000, default: 1 },
+    pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
   },
 } as const;
 

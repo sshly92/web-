@@ -1,0 +1,55 @@
+<div class="console" [class.ending]="remaining() <= 10">
+  <div class="dial" role="timer" aria-label="剩余时间">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="rail" cx="60" cy="60" r="56" />
+      <circle class="ticks" cx="60" cy="60" r="49" pathLength="60" stroke-dasharray=".1 .9" />
+      <circle class="progress" cx="60" cy="60" r="56" pathLength="100" stroke-dasharray="100"
+        [attr.stroke-dashoffset]="100 * elapsed() / limit()" transform="rotate(-90 60 60)" />
+    </svg>
+    <strong>{{ clockText(remaining()) }}</strong>
+  </div>
+  <div class="controls">
+    <p class="status" role="status">
+      @switch (state()) {
+        @case ('ready') { 准备好就开口回答 }
+        @case ('requesting') { 等待麦克风授权… }
+        @case ('timing') { 计时中，未录音 }
+        @case ('recording') { <span class="dot" aria-hidden="true"></span>正在录音 }
+        @case ('stopping') { 正在整理录音… }
+      }
+      @if (remaining() === 10) { <span class="visually-hidden">还剩 10 秒</span> }
+    </p>
+    <div class="actions">
+      @switch (state()) {
+        @case ('ready') {
+          <button type="button" class="btn" (click)="start(false)">仅计时</button>
+          @if (canRecord) {
+            <button type="button" class="btn outline" (click)="start(true)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8" />
+              </svg>
+              录音并计时
+            </button>
+          }
+        }
+        @case ('requesting') {
+          <button type="button" class="btn" (click)="reset()">取消授权请求</button>
+        }
+        @case ('stopping') { <button type="button" class="btn" disabled>请稍候</button> }
+        @default {
+          <button type="button" class="btn" #stopButton (click)="finish()">结束回答</button>
+          <button type="button" class="btn outline" (click)="reset()">放弃本次回答</button>
+        }
+      }
+    </div>
+    @if (!canRecord) {
+      <p class="hint">当前环境仅支持计时。录音需要支持麦克风的浏览器，并通过 HTTPS 或 localhost 访问。</p>
+    } @else if (state() === 'timing') {
+      <p class="hint">可以提前结束，时间到会自动结束。</p>
+    } @else {
+      <p class="hint">录音只留在本页，切到后台会停止录音。换题、重练或离开前，请先下载想保留的录音。</p>
+    }
+  </div>
+</div>
+@if (error()) { <p class="banner" role="alert">{{ error() }}</p> }

@@ -3,6 +3,15 @@ import { authGuard, guestGuard, roleGuard } from './core/guards';
 
 export const routes: Routes = [
   { path: '', title: 'MockMate · 会追问的 AI 模拟面试', loadComponent: () => import('./pages/landing/landing').then((m) => m.LandingPage) },
+  { path: 'guide', title: '面试准备指南 · MockMate', loadComponent: () => import('./pages/guide/guide').then((m) => m.GuidePage) },
+  { path: 'jobs', title: '岗位专项练习 · MockMate', loadComponent: () => import('./pages/jobs/jobs').then((m) => m.JobsPage) },
+  { path: 'practice', title: '限时口述练习 · MockMate', loadComponent: () => import('./pages/practice/practice').then((m) => m.PracticePage) },
+  {
+    path: 'practice/report/:sessionId/:questionIndex',
+    title: '原题口述重练 · MockMate',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/practice/report-practice').then((m) => m.ReportPracticePage),
+  },
   {
     path: 'login',
     title: '登录 · MockMate',
@@ -33,17 +42,16 @@ export const routes: Routes = [
       { path: 'report/:id', title: '面试报告 · MockMate', loadComponent: () => import('./pages/report/report').then((m) => m.ReportPage) },
       { path: 'camps', title: '训练营 · MockMate', loadComponent: () => import('./pages/camps/camps').then((m) => m.CampsPage) },
       { path: 'materials', title: '材料库 · MockMate', loadComponent: () => import('./pages/materials/materials').then((m) => m.MaterialsPage) },
+      { path: 'notes', title: '复盘本 · MockMate', loadComponent: () => import('./pages/notes/notes').then((m) => m.NotesPage) },
       { path: 'camps/:id', title: '训练营 · MockMate', loadComponent: () => import('./pages/camps/camp-detail').then((m) => m.CampDetailPage) },
       {
         path: 'banks',
         title: '题库 · MockMate',
-        canActivate: [roleGuard('coach', 'admin')],
         loadComponent: () => import('./pages/banks/banks').then((m) => m.BanksPage),
       },
       {
         path: 'banks/:id',
-        title: '编辑题库 · MockMate',
-        canActivate: [roleGuard('coach', 'admin')],
+        title: '题库详情 · MockMate',
         loadComponent: () => import('./pages/banks/bank-detail').then((m) => m.BankDetailPage),
       },
       {

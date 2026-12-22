@@ -48,6 +48,10 @@ export async function authRoutes(app: FastifyInstance, opts: { secureCookies: bo
       const row = await app.repo.findUserByEmail(request.body.email.trim().toLowerCase());
       const ok = row && (await verifyPassword(request.body.password, row.password_hash as string));
       if (!row || !ok) throw new AppError(401, 'INVALID_CREDENTIALS', '邮箱或密码不正确');
+      if (row.banned_at) {
+        const reason = (row.ban_reason as string | null)?.trim();
+        throw new AppError(403, 'ACCOUNT_BANNED', reason ? `账号已被封禁：${reason}` : '账号已被管理员封禁');
+      }
       await setSession(reply, row.id as string);
       return toUser(row);
     },

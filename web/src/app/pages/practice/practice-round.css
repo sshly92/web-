@@ -1,0 +1,214 @@
+:host {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.byline,
+.duration,
+.actions,
+.take p,
+.playback,
+.review h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.review h3 { justify-content: space-between; }
+
+.sheet {
+  --gutter: clamp(1.5rem, 3vw, 2.5rem);
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-m);
+  background: var(--sheet);
+}
+
+.question {
+  padding: var(--gutter);
+}
+
+.byline,
+.context,
+.duration,
+.advice,
+.take p,
+.review h3 span {
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--graphite);
+}
+
+.byline span:first-child {
+  background: var(--mark-soft);
+  padding-inline: var(--space-2);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.byline span.probe {
+  background: var(--probe-soft);
+  color: var(--probe);
+}
+
+.question h2 {
+  margin-top: var(--space-4);
+  font-size: clamp(1.5rem, 2.45vw, 2rem);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.duration,
+.context,
+.probe-text,
+.actions {
+  margin-top: var(--space-5);
+}
+
+.duration div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.duration button {
+  min-height: 2.5rem;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-s);
+  color: var(--ink-soft);
+  background: transparent;
+  cursor: pointer;
+}
+
+.duration button[aria-pressed="true"] {
+  color: var(--probe);
+  border-color: var(--probe);
+  background: var(--probe-soft);
+  font-weight: 600;
+}
+
+.duration button:disabled {
+  cursor: default;
+}
+
+.probe-text {
+  font-size: var(--t-md);
+  color: var(--probe);
+}
+
+.probe-text strong,
+.focus strong {
+  margin-right: var(--space-3);
+  font-family: var(--sans);
+  font-size: var(--t-sm);
+}
+
+.results {
+  padding: 0 var(--gutter) var(--gutter);
+}
+
+.takes {
+  border-bottom: 1px solid var(--rule);
+}
+
+.take {
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+
+.take strong {
+  min-width: 3.5em;
+  color: var(--ink);
+}
+
+.playback {
+  margin-top: var(--space-3);
+}
+
+.playback audio {
+  flex: 1 1 18rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.playback a {
+  font-weight: 600;
+  color: var(--probe);
+  text-underline-offset: 4px;
+}
+
+.review {
+  margin-top: var(--space-5);
+}
+
+.review h3 {
+  margin-bottom: var(--space-3);
+  font-size: var(--t-md);
+}
+
+.review label {
+  display: flex;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.review input {
+  flex: none;
+  margin: 0.3rem 0 0;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--probe);
+}
+
+.focus {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--mark-soft);
+}
+
+.advice { margin-top: var(--space-3); }
+
+
+.take .probe-text {
+  color: var(--probe);
+  font-size: var(--t-base);
+  margin-top: var(--space-2);
+}
+
+.previous {
+  margin-top: var(--space-3);
+}
+
+.previous summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--probe);
+  font-size: var(--t-sm);
+}
+
+.previous p {
+  display: block;
+  padding-left: var(--space-3);
+  margin-top: var(--space-2);
+  border-left: 2px solid var(--rule);
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  font-size: var(--t-base);
+}
+
+.duration button:hover:enabled {
+  color: var(--probe);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 680px) {
+  .sheet { --gutter: var(--space-4); }
+  .duration { margin-top: var(--space-4); }
+  .duration div { gap: var(--space-1); }
+  .duration button { padding-inline: var(--space-2); }
+  .actions .btn { padding-inline: var(--space-3); }
+}

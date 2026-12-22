@@ -22,6 +22,11 @@ import type {
   Question,
   QuestionInput,
   Report,
+  ReviewNote,
+  ReviewNotesPage,
+  ReviewNoteStatus,
+  RevisionRequest,
+  RevisionStatus,
   Role,
   Scene,
   Assignment,
@@ -68,6 +73,8 @@ export class BankService {
   update = (id: string, body: Partial<BankInput>) => this.api.patch<Bank>(`/api/banks/${id}`, body);
   remove = (id: string) => this.api.delete(`/api/banks/${id}`);
   addQuestion = (bankId: string, body: QuestionInput) => this.api.post<Question>(`/api/banks/${bankId}/questions`, body);
+  addQuestionsBatch = (bankId: string, items: QuestionInput[]) =>
+    this.api.post<{ items: Question[]; added: number }>(`/api/banks/${bankId}/questions/batch`, { items });
   updateQuestion = (id: string, body: Partial<QuestionInput>) => this.api.patch<Question>(`/api/questions/${id}`, body);
   removeQuestion = (id: string) => this.api.delete(`/api/questions/${id}`);
 }
@@ -99,6 +106,8 @@ export class AdminService {
   updateAiDailyQuota = (aiDailyQuota: number) => this.api.patch<{ aiDailyQuota: number }>('/api/admin/ai-quota', { aiDailyQuota });
   users = (q: { q?: string; role?: Role; page?: number }) => this.api.get<Page<AdminUser>>('/api/admin/users', q);
   setRole = (id: string, role: Role) => this.api.patch<User>(`/api/admin/users/${id}`, { role });
+  setBanned = (id: string, banned: boolean, banReason?: string | null) =>
+    this.api.patch<User>(`/api/admin/users/${id}`, { banned, ...(banReason !== undefined ? { banReason } : {}) });
   review = (bankId: string, decision: 'approved' | 'rejected') => this.api.patch(`/api/admin/banks/${bankId}/review`, { decision });
   auditLogs = () => this.api.get<{ items: AuditLog[] }>('/api/admin/audit-logs').then((r) => r.items);
 }
@@ -117,6 +126,32 @@ export class MaterialService {
     form.append('file', file);
     return this.api.post<MaterialDetail>('/api/materials', form);
   }
+}
+
+@Injectable({ providedIn: 'root' })
+export class ReviewNoteService {
+  private readonly api = inject(Api);
+
+  list = (q?: { scene?: Scene; status?: ReviewNoteStatus; sessionId?: string; page?: number; pageSize?: number }) =>
+    this.api.get<ReviewNotesPage>('/api/review-notes', q);
+  get = (id: string) => this.api.get<ReviewNote>(`/api/review-notes/${id}`);
+  save = (body: { sessionId: string; questionIndex: number; note?: string; status?: ReviewNoteStatus }) =>
+    this.api.post<ReviewNote>('/api/review-notes', body);
+  update = (id: string, body: { note?: string; status?: ReviewNoteStatus }) =>
+    this.api.patch<ReviewNote>(`/api/review-notes/${id}`, body);
+  remove = (id: string) => this.api.delete(`/api/review-notes/${id}`);
+}
+
+@Injectable({ providedIn: 'root' })
+export class RevisionService {
+  private readonly api = inject(Api);
+
+  list = (q?: { campId?: string; status?: RevisionStatus }) =>
+    this.api.get<{ items: RevisionRequest[] }>('/api/revisions', q).then((r) => r.items);
+  bySession = (sessionId: string) =>
+    this.api.get<{ revision: RevisionRequest | null }>(`/api/revisions/by-session/${sessionId}`).then((r) => r.revision);
+  create = (body: { sourceSessionId: string; instruction: string }) => this.api.post<RevisionRequest>('/api/revisions', body);
+  markReviewed = (id: string) => this.api.patch<RevisionRequest>(`/api/revisions/${id}/review`, {});
 }
 
 export type { Report };

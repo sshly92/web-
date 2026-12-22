@@ -1,7 +1,10 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
+import { SCENES, type Scene } from '../../core/models';
+import { Radar } from '../../shared/radar';
 import { Wordmark } from '../../shared/wordmark';
+import { JOBS } from '../jobs/jobs-catalog';
 
 interface DemoLine {
   who: 'interviewer' | 'candidate';
@@ -19,15 +22,44 @@ const SCRIPT: DemoLine[] = [
   },
 ];
 
+const SCENE_EXAMPLES = {
+  tech: {
+    question: '一个原本很快的查询开始变慢。你会从哪里排查？',
+    followUp: '你说怀疑是索引问题，会用什么指标或数据验证？',
+    prep: '准备一个亲手排查过的问题，记下当时的现象、验证过程和修复效果。',
+  },
+  hr: {
+    question: '讲一次你和队友在工作方式上意见不同的经历。',
+    followUp: '你做了什么让团队达成一致？最后结果怎样？',
+    prep: '选一个真实的协作场景，讲清你的职责、采取的行动和最后的结果。',
+  },
+  defense: {
+    question: '你的项目解决了什么问题？最关键的设计取舍是什么？',
+    followUp: '如果使用人数增加十倍，哪一部分需要先改？你会怎么验证？',
+    prep: '准备一份项目 README，把目标用户、架构选型和已知限制写清楚。',
+  },
+} satisfies Record<Scene, { question: string; followUp: string; prep: string }>;
+
 @Component({
   selector: 'mm-landing',
-  imports: [RouterLink, Wordmark],
+  imports: [RouterLink, Wordmark, Radar],
   templateUrl: './landing.html',
   styleUrl: './landing.css',
 })
 export class LandingPage implements OnInit {
   protected readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
+  protected readonly scenes = SCENES;
+  protected readonly jobs = JOBS;
+  protected readonly selectedScene = signal<Scene>('tech');
+  protected readonly example = computed(() => SCENE_EXAMPLES[this.selectedScene()]);
+  protected readonly sampleDimensions = [
+    { label: '专业深度', score: 84 },
+    { label: '表达清晰', score: 88 },
+    { label: '逻辑结构', score: 86 },
+    { label: '例证具体', score: 72 },
+    { label: '追问应对', score: 80 },
+  ];
 
   /** 每行已经"打"出来的字数 */
   private readonly typed = signal<number[]>(SCRIPT.map(() => 0));

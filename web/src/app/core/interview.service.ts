@@ -4,11 +4,14 @@ import { firstValueFrom, type Observable } from 'rxjs';
 import { ApiError, errorFromResponse, toApiError } from './api-error';
 import type {
   CreateSessionRequest,
+  Difficulty,
   Page,
   Report,
+  Scene,
   Session,
   SessionDetail,
   SessionListItem,
+  SessionMode,
   SessionStatus,
   Stats,
   Turn,
@@ -37,9 +40,11 @@ export class InterviewService {
     return this.call(this.http.post<Session>('/api/sessions', body));
   }
 
-  list(opts: { page?: number; pageSize?: number; status?: SessionStatus } = {}) {
+  list(opts: { page?: number; pageSize?: number; status?: SessionStatus; scene?: Scene; mode?: SessionMode } = {}) {
     let params = new HttpParams().set('page', opts.page ?? 1).set('pageSize', opts.pageSize ?? 10);
     if (opts.status) params = params.set('status', opts.status);
+    if (opts.scene) params = params.set('scene', opts.scene);
+    if (opts.mode) params = params.set('mode', opts.mode);
     return this.call(this.http.get<Page<SessionListItem>>('/api/sessions', { params }));
   }
 
@@ -75,8 +80,12 @@ export class InterviewService {
     return this.call(this.http.patch<Report>(`/api/sessions/${id}/report`, { coachComment }));
   }
 
-  stats() {
-    return this.call(this.http.get<Stats>('/api/me/stats'));
+  stats(filter?: { scene?: Scene; difficulty?: Difficulty; position?: string }) {
+    let params = new HttpParams();
+    if (filter?.scene) params = params.set('scene', filter.scene);
+    if (filter?.difficulty) params = params.set('difficulty', filter.difficulty);
+    if (filter?.position?.trim()) params = params.set('position', filter.position.trim());
+    return this.call(this.http.get<Stats>('/api/me/stats', { params }));
   }
 
   /**

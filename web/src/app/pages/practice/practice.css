@@ -1,0 +1,151 @@
+.practice-header,
+.selectors,
+aside h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.practice-header,
+aside h2 {
+  justify-content: space-between;
+}
+
+.practice-header {
+  min-height: 4.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.practice {
+  --page: 66rem;
+  padding-block: var(--space-7) var(--space-8);
+}
+
+.selectors {
+  flex-wrap: nowrap;
+}
+
+.selectors .input {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.mobile-topics { display: none; }
+
+.studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  align-items: start;
+  gap: clamp(2rem, 4vw, 3rem);
+}
+
+.studio > * { min-width: 0; }
+
+.advice,
+aside h2 span {
+  font-size: var(--t-sm);
+  font-weight: 400;
+  color: var(--graphite);
+}
+
+aside h2 {
+  margin-bottom: var(--space-3);
+  font-size: var(--t-md);
+}
+
+.advice { margin-top: var(--space-3); }
+.topic:disabled { cursor: default; }
+
+.progress-toggle,
+.further a {
+  font-weight: 600;
+  color: var(--probe);
+  text-underline-offset: 4px;
+}
+
+.progress-toggle {
+  padding: 0;
+  min-height: 2.75rem;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.progress-toggle[aria-pressed="true"],
+.done {
+  color: var(--ok);
+}
+
+.progress-toggle[beforeAnswer] {
+  margin-left: auto;
+  min-height: 2rem;
+}
+
+aside ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.topic {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3);
+  border: none;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.topic span:first-child {
+  color: var(--graphite);
+}
+
+.done {
+  font-size: var(--t-sm);
+}
+
+.topic[aria-current="true"] {
+  box-shadow: inset 3px 0 var(--probe);
+  color: var(--probe);
+  background: var(--sheet);
+  font-weight: 600;
+}
+
+.topic:hover:enabled,
+.progress-toggle:hover {
+  color: var(--probe);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.further { margin-top: var(--space-6); }
+.further a { display: inline-block; margin-top: var(--space-2); }
+
+.sample {
+  margin-bottom: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  background: var(--probe-soft);
+}
+
+.sample summary { color: var(--probe); cursor: pointer; font-weight: 600; }
+.sample p { margin-top: var(--space-2); line-height: 1.9; }
+
+@media (max-width: 920px) {
+  .studio { grid-template-columns: minmax(0, 1fr); }
+  .mobile-topics { display: block; }
+  aside ol { display: none; }
+}
+
+@media (max-width: 680px) {
+  .practice { padding-top: var(--space-5); }
+  .page-head { gap: var(--space-4); margin-bottom: var(--space-4); }
+  .selectors { width: 100%; }
+  .practice-header .btn { padding-inline: var(--space-3); }
+}

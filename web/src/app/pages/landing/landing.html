@@ -1,6 +1,13 @@
 <header class="page top">
   <mm-wordmark />
-  <nav class="top-actions">
+  <nav class="top-sections" aria-label="首页内容">
+    <a href="#practice-scenes">练习场景</a>
+    <a routerLink="/jobs">岗位专项</a>
+    <a routerLink="/guide">准备指南</a>
+    <a href="#sample-report">报告示例</a>
+    <a href="#faq">常见问题</a>
+  </nav>
+  <nav class="top-actions" aria-label="账号">
     @if (auth.isLoggedIn()) {
       <a class="btn" routerLink="/app">进入练习台</a>
     } @else {
@@ -25,7 +32,7 @@
           <a class="btn btn-quiet" routerLink="/login">我已有账号</a>
         }
       </div>
-      <p class="scenes">适合技术面试、HR 面试和课程项目答辩</p>
+      <a class="browse-scenes" href="#practice-scenes">先看看会问什么</a>
     </div>
 
     <figure class="transcript" aria-label="一段模拟面试示例">
@@ -52,6 +59,51 @@
     </figure>
   </section>
 
+  <section id="practice-scenes" class="page scene-guide" aria-labelledby="scenes-title">
+    <div class="scene-intro">
+      <h2 id="scenes-title" class="serif">三种场景，怎么问？</h2>
+      <p>选一个场景，看看示例题和可能遇到的追问。</p>
+      <div class="scene-options" role="group" aria-label="选择示例场景">
+        @for (scene of scenes; track scene.value) {
+          <button type="button" [attr.aria-pressed]="selectedScene() === scene.value" (click)="selectedScene.set(scene.value)">
+            <span>{{ scene.label }}</span>
+            <small>{{ scene.hint }}</small>
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="scene-preview">
+      <div class="scene-dialogue" aria-live="polite">
+        <dl>
+          <div><dt>示例题</dt><dd class="serif">{{ example().question }}</dd></div>
+          <div><dt>可能的追问</dt><dd class="serif">{{ example().followUp }}</dd></div>
+        </dl>
+        <p>{{ example().prep }}</p>
+      </div>
+      <div class="scene-actions">
+        @if (auth.isLoggedIn()) {
+          <a class="btn btn-ghost" routerLink="/app/new" [queryParams]="{ scene: selectedScene() }">练习这个场景</a>
+        } @else {
+          <a class="btn btn-ghost" routerLink="/register" [queryParams]="{ redirect: '/app/new?scene=' + selectedScene() }">练习这个场景</a>
+        }
+        <a class="btn btn-quiet" routerLink="/practice" [queryParams]="{ scene: selectedScene() }">限时口述练习</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="page job-links" aria-labelledby="job-title">
+    <div>
+      <h2 id="job-title" class="serif">按目标岗位练习</h2>
+      <p>每个方向有 4 道题，附追问和示例回答。</p>
+    </div>
+    <nav aria-label="岗位专项练习">
+      @for (job of jobs; track job.id) {
+        <a routerLink="/jobs" [queryParams]="{ job: job.id }">{{ job.label }}</a>
+      }
+    </nav>
+  </section>
+
   <section class="page flow" aria-labelledby="flow-title">
     <h2 id="flow-title" class="serif">一场练习怎么进行</h2>
     <ol class="steps">
@@ -73,17 +125,44 @@
     </ol>
   </section>
 
-  <section class="page sample" aria-labelledby="sample-title">
-    <div class="sample-score">
-      <span class="score serif">82</span>
-      <span class="score-label">本场得分</span>
-    </div>
+  <section id="sample-report" class="page sample" aria-labelledby="sample-title">
+    <figure class="sample-score">
+      <figcaption>示例总分 <strong class="score serif">82</strong><span> / 100</span></figcaption>
+      <mm-radar [data]="sampleDimensions" />
+    </figure>
     <div class="sample-body">
-      <h2 id="sample-title" class="serif">报告会告诉你哪句话说对了</h2>
+      <h2 id="sample-title" class="serif">五维报告怎么看</h2>
+      <p class="sample-intro">先看哪项得分最低，再回到对应题目，找出下一次可以补充的证据或细节。</p>
       <blockquote>
-        "<span class="mark">首先我会看监控确认是哪个接口变慢</span>，然后逐层排查数据库和缓存，<span class="mark">最终定位到缺少索引导致的全表扫描</span>。"
+        「<span class="mark">首先我会看监控确认是哪个接口变慢</span>，然后逐层排查数据库和缓存，<span class="mark">最终定位到缺少索引导致的全表扫描</span>。」
       </blockquote>
       <p class="sample-comment">排查顺序清晰，有具体结论。可以补充修复后的响应时间，让结果更有说服力。</p>
+    </div>
+  </section>
+
+  <section id="faq" class="page faq" aria-labelledby="faq-title">
+    <h2 id="faq-title" class="serif">常见问题</h2>
+    <div>
+      <details>
+        <summary>还没有简历，可以直接练习吗？</summary>
+        <p>可以。填写目标岗位或答辩项目就能开始。也可以直接粘贴背景文字，或选用材料库中的 PDF、Markdown、TXT 文件。</p>
+      </details>
+      <details>
+        <summary>可以先开口练一道题吗？</summary>
+        <p>可以。<a routerLink="/practice">试一下限时口述练习</a>，无需登录，也不消耗 AI 额度。你可以只计时，也可以开启麦克风录音回听。录音不会上传，离开页面前可以下载。</p>
+      </details>
+      <details>
+        <summary>练习到一半能暂停吗？</summary>
+        <p>可以在面试间暂停。已经提交的回答和剩余时间会保留，下次从练习台继续。</p>
+      </details>
+      <details>
+        <summary>上传的材料会怎么使用？</summary>
+        <p>你选中的材料会成为该场面试的背景。使用外部模型时，背景文字和问答内容会发送给模型服务。上传前请移除联系方式等与练习无关的个人信息。</p>
+      </details>
+      <details>
+        <summary>注册需要收邮箱验证码吗？</summary>
+        <p>目前注册只检查邮箱格式和是否已注册。请记住注册时填写的邮箱，登录时需要使用它。</p>
+      </details>
     </div>
   </section>
 

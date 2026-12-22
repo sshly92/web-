@@ -1,6 +1,6 @@
 import { Component, computed, inject, linkedSignal, resource, signal } from '@angular/core';
 import { FormField, FormRoot, disabled, form, max, maxLength, min, required } from '@angular/forms/signals';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BankService, MaterialService } from '../../core/api';
 import { ApiError } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
@@ -15,7 +15,7 @@ const POSITION_SUGGESTIONS: Record<string, string[]> = {
   defense: ['Web 课程项目', '毕业设计', '大创项目', '竞赛路演'],
 };
 
-type Model = Required<Omit<CreateSessionRequest, 'bankId' | 'assignmentId' | 'materialId'>>;
+type Model = Required<Omit<CreateSessionRequest, 'bankId' | 'assignmentId' | 'materialId' | 'reviewNoteId' | 'revisionRequestId'>>;
 
 @Component({
   selector: 'mm-new-interview',
@@ -29,6 +29,11 @@ export class NewInterviewPage {
   private readonly materials = inject(MaterialService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly requestedScene = this.route.snapshot.queryParamMap.get('scene');
+  private readonly requestedDifficulty = this.route.snapshot.queryParamMap.get('difficulty');
+  private readonly requestedPosition = this.route.snapshot.queryParamMap.get('position')?.trim().slice(0, 40) ?? '';
+  private readonly requestedBankId = this.route.snapshot.queryParamMap.get('bankId')?.trim() ?? '';
 
   protected readonly scenes = SCENES;
   protected readonly difficulties = DIFFICULTIES;
@@ -45,14 +50,17 @@ export class NewInterviewPage {
   protected readonly activeId = signal<string | null>(null);
 
   private readonly model = signal<Model>({
-    scene: 'tech',
-    position: this.auth.user()?.targetPosition ?? '',
-    difficulty: 'junior',
+    scene: SCENES.find(({ value }) => value === this.requestedScene)?.value ?? 'tech',
+    position: this.requestedPosition || this.auth.user()?.targetPosition || '',
+    difficulty: DIFFICULTIES.find(({ value }) => value === this.requestedDifficulty)?.value ?? 'junior',
     questionCount: 5,
     material: '',
   });
 
-  protected readonly bankId = linkedSignal({ source: () => this.model().scene, computation: () => '' });
+  protected readonly bankId = linkedSignal({
+    source: () => this.model().scene,
+    computation: (scene) => (this.requestedBankId && scene === (SCENES.find(({ value }) => value === this.requestedScene)?.value ?? 'tech') ? this.requestedBankId : ''),
+  });
   protected readonly bankOptions = resource({
     params: () => this.model().scene,
     loader: async ({ params }) => (await this.banks.list('available', params)).filter((bank) => bank.questionCount > 0),

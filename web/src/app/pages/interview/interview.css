@@ -280,6 +280,33 @@
   gap: var(--space-3);
 }
 
+.composer-meta,
+.composer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.draft-tag {
+  font-size: var(--t-xs);
+  color: var(--graphite);
+  background: var(--paper-deep);
+  padding: 0.1rem var(--space-2);
+  border-radius: var(--radius-s);
+}
+
+.voice-interim {
+  margin: var(--space-2) 0 0;
+  font-size: var(--t-xs);
+  color: var(--probe);
+}
+
+.voice-active {
+  color: var(--probe);
+  background: var(--probe-soft);
+}
+
 /* Composer */
 .composer {
   position: sticky;

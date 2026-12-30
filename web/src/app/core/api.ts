@@ -21,6 +21,7 @@ import type {
   Page,
   Question,
   QuestionInput,
+  StudyGuide,
   Report,
   ReviewNote,
   ReviewNotesPage,
@@ -69,6 +70,7 @@ export class BankService {
     return this.api.get<{ items: Bank[] }>('/api/banks', { scope, scene }).then((r) => r.items);
   }
   get = (id: string) => this.api.get<BankDetail>(`/api/banks/${id}`);
+  study = (questionId: string) => this.api.get<StudyGuide>(`/api/questions/${encodeURIComponent(questionId)}/study`);
   create = (body: BankInput) => this.api.post<Bank>('/api/banks', body);
   update = (id: string, body: Partial<BankInput>) => this.api.patch<Bank>(`/api/banks/${id}`, body);
   remove = (id: string) => this.api.delete(`/api/banks/${id}`);

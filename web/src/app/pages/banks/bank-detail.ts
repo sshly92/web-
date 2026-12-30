@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, resource, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, resource, signal } from '@angular/core';
 import { FormField, FormRoot, form, maxLength, required } from '@angular/forms/signals';
 import { Router, RouterLink } from '@angular/router';
 import { BankService } from '../../core/api';
@@ -6,6 +6,7 @@ import { toApiError } from '../../core/api-error';
 import { AuthService } from '../../core/auth.service';
 import { DIFFICULTIES, REVIEW_LABEL, difficultyLabel, sceneLabel, type Difficulty, type Question, type QuestionInput } from '../../core/models';
 import { BankForm } from './bank-form';
+import { QuestionStudy } from './question-study';
 
 const questionModel = (question?: Question) => ({
   content: question?.content ?? '',
@@ -61,18 +62,26 @@ function parseBatchInput(raw: string, defaultDifficulty: Difficulty): { items?: 
 
 @Component({
   selector: 'mm-bank-detail',
-  imports: [RouterLink, BankForm, FormField, FormRoot],
+  imports: [RouterLink, BankForm, QuestionStudy, FormField, FormRoot],
   templateUrl: './bank-detail.html',
   styles: `
     .panel { max-width: var(--measure); }
     .panel h2 { font-size: var(--t-md); }
-    .question { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-5); }
+    .section-head { flex-wrap: wrap; align-items: center; }
+    .filters { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-4); }
+    .filters input { flex: 1 1 14rem; }
+    .filters select { width: auto; }
+    .filters .input { background-color: var(--sheet); min-width: 0; }
+    .filters + [role='status'] { margin-bottom: var(--space-3); color: var(--graphite); }
+    .study-note { margin-block: var(--space-3); font-size: var(--t-sm); color: var(--graphite); }
+    .question { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2) var(--space-5); }
+    .question:has(> .form-actions) { grid-template-columns: minmax(0, 1fr) auto; }
     .question h3 { font-size: var(--t-md); font-weight: 500; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
-    .question .meta { margin-bottom: var(--space-1); }
+    .question .meta { margin-bottom: var(--space-1); color: var(--graphite); }
     .question .form-actions { flex-wrap: wrap; align-self: start; }
     .points { margin: var(--space-2) 0 0; color: var(--graphite); overflow-wrap: anywhere; }
     .banner, .notice { margin-block: var(--space-3); }
-    @media (max-width: 650px) { .question { grid-template-columns: 1fr; } }
+    @media (max-width: 650px) { .question:has(> .form-actions) { grid-template-columns: minmax(0, 1fr); } }
   `,
 })
 export class BankDetailPage {
@@ -82,7 +91,22 @@ export class BankDetailPage {
   readonly id = input.required<string>();
 
   protected readonly bank = resource({ params: this.id, loader: ({ params }) => this.api.get(params) });
-  protected readonly canEdit = computed(() => this.bank.hasValue() && (this.bank.value().isMine || this.auth.isAdmin()));
+  protected readonly canEdit = computed(() => this.bank.hasValue() && !this.bank.value().isOfficial &&
+    (this.bank.value().isMine || this.auth.isAdmin()));
+  protected readonly level = linkedSignal<string, Difficulty | ''>({ source: this.id, computation: () => '' });
+  protected readonly search = linkedSignal<string, string>({ source: this.id, computation: () => '' });
+  protected readonly filtered = computed(() => {
+    const query = this.search().trim().toLowerCase();
+    const level = this.level();
+    if (!this.bank.hasValue()) return [];
+    return this.bank.value().questions.map((item, index) => ({ item, number: index + 1 }))
+      .filter(({ item }) => (!level || item.difficulty === level) && item.content.toLowerCase().includes(query));
+  });
+  protected readonly levelCounts = computed(() => {
+    const counts = { junior: 0, middle: 0, senior: 0 };
+    if (this.bank.hasValue()) for (const q of this.bank.value().questions) counts[q.difficulty]++;
+    return counts;
+  });
   protected readonly editingBank = signal(false);
   protected readonly importingBatch = signal(false);
   protected readonly questionEditor = signal<{ bankId: string; questionId?: string } | null>(null);

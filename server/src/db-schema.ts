@@ -41,7 +41,8 @@ export const materials = pgTable('materials', {
 
 export const banks = pgTable('banks', {
   id: text('id').primaryKey(),
-  ownerId: text('owner_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  // Only platform-managed banks are independent of a user account.
+  ownerId: text('owner_id').references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
   scene: interviewScene('scene').notNull(),
@@ -49,13 +50,24 @@ export const banks = pgTable('banks', {
   reviewStatus: bankReview('review_status').notNull().default('none'),
   createdAt: instant('created_at').notNull(),
   updatedAt: instant('updated_at').notNull(),
-}, (table) => [index('idx_banks_owner').on(table.ownerId)]);
+}, (table) => [
+  index('idx_banks_owner').on(table.ownerId),
+  check('banks_official_public', sql`${table.ownerId} IS NOT NULL OR
+    (${table.id} LIKE 'official-%' AND ${table.visibility} = 'public' AND ${table.reviewStatus} = 'approved')`),
+]);
+
+export interface StudyGuide {
+  answer: string;
+  explanation: string;
+  source: { title: string; url: string };
+}
 
 export const questions = pgTable('questions', {
   id: text('id').primaryKey(),
   bankId: text('bank_id').notNull().references(() => banks.id, { onDelete: 'cascade' }),
   content: text('content').notNull(),
   keyPoints: jsonb('key_points').$type<string[]>().notNull().default([]),
+  study: jsonb('study').$type<StudyGuide>(),
   difficulty: interviewDifficulty('difficulty').notNull(),
   createdAt: instant('created_at').notNull(),
 }, (table) => [index('idx_questions_bank').on(table.bankId, table.createdAt)]);

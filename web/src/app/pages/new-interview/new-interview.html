@@ -70,7 +70,7 @@
       <option value="" [selected]="bankId() === ''">AI 根据场景出题</option>
       @if (bankOptions.hasValue()) {
         @for (bank of bankOptions.value(); track bank.id) {
-          <option [value]="bank.id" [selected]="bankId() === bank.id">{{ bank.name }}（{{ bank.questionCount }} 道题）</option>
+          <option [value]="bank.id" [selected]="bankId() === bank.id">{{ bank.isOfficial ? '官方 · ' : '' }}{{ bank.name }}（{{ bank.questionCount }} 道题）</option>
         }
       }
     </select>

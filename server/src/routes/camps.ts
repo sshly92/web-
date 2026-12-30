@@ -6,7 +6,7 @@ import type { Difficulty, Scene } from '../domain.ts';
 import { errors } from '../errors.ts';
 import type { Row } from '../repo.ts';
 import { assignmentBody, campBody, idParams, joinCampBody, memberParams } from '../schemas.ts';
-import { bankRepo, canUseBank } from './banks.ts';
+import { bankRepo, canAssignBank } from './banks.ts';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const assignmentParams = {
@@ -228,7 +228,8 @@ export async function campRoutes(app: FastifyInstance) {
       if (b.bankId) {
         const bank = await banks.get(b.bankId);
         if (!bank) throw errors.notFound('题库');
-        if (!canUseBank(bank, request.currentUser)) throw errors.forbidden('不能使用这个题库');
+        if (!canAssignBank(bank, camp.coach_id as string)) throw errors.forbidden('只能使用本营教练的题库或已审核的公开题库');
+        if (bank.scene !== b.scene) throw errors.badRequest('BANK_SCENE_MISMATCH', '请选择与任务场景一致的题库');
       }
       const id = crypto.randomUUID();
       await db.execute(sql`INSERT INTO assignments (id, camp_id, title, scene, position, difficulty, question_count, bank_id, due_at, created_at)

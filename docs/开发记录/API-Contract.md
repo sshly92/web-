@@ -36,12 +36,21 @@ SSE 正常序列为可选 `answer`，随后 `meta`、一个或多个 `delta`，�
 
 ## 题库、训练营与材料
 
+题库摘要与详情增加 `isOfficial` 和 `suggestedPosition`。官方库返回 `isOfficial: true`、`isMine: false`、`ownerNickname: "MockMate"`。预填岗位或项目名称为字符串，没有预设时返回 `null`。查询 `public` 或 `available` 时官方库排在前面，另保留最多 100 个符合条件的自建库。查询 `mine` 不含官方库。
+
+官方题库与题目通过管理接口只读，教练或管理员尝试改名、改题、导入或删除返回 403。题目详情的 `keyPoints` 仅题库所有者及管理员可见，其他访问者收到空数组。官方库没有个人所有者。
+
+第 23 步开放独立的学习资料接口。登录学员、教练和管理员都可按题目编号读取已公开的官方题目解析。题库列表、题库详情、面试场次和 SSE 均不附带学习资料。教练自建题不开放这个接口。
+
+直接新建面试或发布训练任务时，若 `bankId` 对应的题库与 `scene` 不符，返回 400 和 `BANK_SCENE_MISMATCH`。训练营只能指定本营教练的题库或已审核公开的题库。领取或复练时重新校验，其他教练的题库已转私有或待审核时返回 403。
+
 | 方法和路径 | 请求与响应 |
 | --- | --- |
 | `GET /api/banks` | 按 `scope`（`mine`、`public`、`available`）和可选 `scene` 查可访问题库。 |
 | `POST /api/banks` | 教练或管理员提交 `name`、`scene`，可选 `description`、`visibility`，201 返回题库。 |
 | `GET /api/banks/:id` | 可访问题库的详情与题目。参考要点受权限保护。 |
-| `PATCH`、`DELETE /api/banks/:id` | 所有者或管理员更新、删除题库。删除返回 204。 |
+| `GET /api/questions/:id/study` | 成功返回 200 和 `{ answer, explanation, source: { title, url } }`，字段均为字符串，链接为 HTTPS。响应使用 `Cache-Control: private, no-store`。未登录返回 401，自建题、未知编号或缺少资料均返回 404。 |
+| `PATCH`、`DELETE /api/banks/:id` | 所有者或管理员更新、删除自建题库。删除返回 204。 |
 | `POST /api/banks/:id/questions` | 提交 `content`、可选 `keyPoints`、`difficulty`，201 返回题目。 |
 | `POST /api/banks/:id/questions/batch` | 教练或管理员提交 `items`（1–50 道题），事务内校验容量上限（50 道），201 返回新增题目。 |
 | `PATCH`、`DELETE /api/questions/:id` | 所有者或管理员更新、移除题目。 |

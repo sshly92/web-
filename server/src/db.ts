@@ -4,6 +4,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import type { SQL } from 'drizzle-orm';
 import pg from 'pg';
 import * as schema from './db-schema.ts';
+import { seedOfficialBanks } from './official/seed.ts';
 
 const migrationsFolder = fileURLToPath(new URL('../drizzle/', import.meta.url));
 
@@ -20,10 +21,12 @@ export async function migrateDb(db: Db) {
   const lockName = 'mockmate:migrate';
   try {
     await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [lockName]);
-    await migrate(drizzle(client), {
+    const connection = drizzle(client);
+    await migrate(connection, {
       migrationsFolder,
       migrationsSchema: 'drizzle',
     });
+    await seedOfficialBanks(connection);
   } finally {
     // A dedicated session owns this lock and runs the entire migration.
     try {

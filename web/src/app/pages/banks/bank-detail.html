@@ -7,7 +7,7 @@
   <header class="page-head">
     <div>
       <h1 class="page-title">{{ detail.name }}</h1>
-      <p class="page-lead">{{ sceneLabel(detail.scene) }}，{{ detail.questionCount }} 道题，{{ detail.ownerNickname }} 创建</p>
+      <p class="page-lead">{{ sceneLabel(detail.scene) }}，{{ detail.questionCount }} 道题，{{ detail.isOfficial ? 'MockMate 官方题库' : detail.ownerNickname + ' 创建' }}</p>
       @if (detail.description) { <p class="page-lead">{{ detail.description }}</p> }
     </div>
     <span class="tag" [class.tag-probe]="detail.reviewStatus === 'pending'" [class.tag-ok]="detail.reviewStatus === 'approved'">
@@ -17,7 +17,7 @@
 
   <div class="form-actions">
     @if (detail.questionCount > 0) {
-      <a class="btn btn-sm" routerLink="/app/new" [queryParams]="{ scene: detail.scene, bankId: detail.id }">用此题库开练</a>
+      <a class="btn btn-sm" routerLink="/app/new" [queryParams]="{ scene: detail.scene, bankId: detail.id, position: detail.suggestedPosition, difficulty: level() || null }">用此题库开练</a>
     }
     @if (canEdit() && !editingBank() && !questionEditor() && !importingBatch()) {
       <button class="btn btn-ghost btn-sm" [disabled]="deleting()" (click)="editingBank.set(true)">编辑题库</button>
@@ -100,16 +100,42 @@
         </div>
       </form>
     }
+    @if (detail.questionCount) {
+      @if (detail.isOfficial) {
+        <p class="study-note">题目和示范回答由 MockMate 借助 AI 编写，参考资料用于核对知识点。示例经历和数据仅供演练，请结合自己的实际情况作答。</p>
+      }
+      <div class="filters">
+        <input class="input" type="search" #keywords aria-label="搜索题干" placeholder="在本题库中搜索题干"
+          [value]="search()" (input)="search.set(keywords.value)" />
+        <select class="input" #picker aria-label="题目难度" [value]="level()"
+          (change)="level.set(picker.selectedIndex ? difficulties[picker.selectedIndex - 1].value : '')">
+          <option value="">全部难度（{{ detail.questionCount }}）</option>
+          @for (option of difficulties; track option.value) {
+            <option [value]="option.value">{{ option.label }}（{{ levelCounts()[option.value] }}）</option>
+          }
+        </select>
+        @if (search() || level()) {
+          <button class="btn btn-quiet btn-sm" type="button" (click)="search.set(''); level.set('')">清除筛选</button>
+        }
+      </div>
+      @if (search() || level()) {
+        <p class="meta" role="status">找到 {{ filtered().length }} 道题。@if (level()) {开练时会带入所选难度。}@if (search()) {搜索词仅用于浏览。}</p>
+      }
+    }
     <ol class="rows">
-      @for (question of detail.questions; track question.id; let index = $index) {
+      @for (row of filtered(); track row.item.id) {
+        @let question = row.item;
         <li class="question">
           <div>
-            <p class="meta">第 {{ index + 1 }} 题，{{ difficultyLabel(question.difficulty) }}</p>
+            <p class="meta">第 {{ row.number }} 题，{{ difficultyLabel(question.difficulty) }}</p>
             <h3 class="serif">{{ question.content }}</h3>
             @if (question.keyPoints.length) {
               <ul class="points" aria-label="参考要点">
                 @for (point of question.keyPoints; track $index) { <li>{{ point }}</li> }
               </ul>
+            }
+            @if (detail.isOfficial) {
+              <mm-question-study [questionId]="question.id" [number]="row.number" />
             }
           </div>
           @if (canEdit() && !questionEditor() && !editingBank()) {
@@ -119,7 +145,7 @@
             </div>
           }
         </li>
-      } @empty { <li class="empty-note">这个题库还没有题目。</li> }
+      } @empty { <li class="empty-note">{{ detail.questionCount ? '没有匹配的题目，试试其他关键词或难度。' : '这个题库还没有题目。' }}</li> }
     </ol>
   </section>
 }

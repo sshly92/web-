@@ -54,6 +54,13 @@ class HandoffTests(unittest.TestCase):
                 self.assertFalse(parts & {"..", ".env", "node_modules", ".git", "data", "dist"})
             self.assertIn("web/src/app/pages/jobs/job-guides.ts", tar.getnames())
             self.assertIn("server/drizzle/meta/_journal.json", tar.getnames())
+            self.assertIn("server/drizzle/0006_official_banks.sql", tar.getnames())
+            self.assertIn("server/src/official/catalog.ts", tar.getnames())
+            self.assertIn("server/src/official/seed.ts", tar.getnames())
+            self.assertIn("server/drizzle/0007_question_study.sql", tar.getnames())
+            self.assertIn("server/src/official/study-index.ts", tar.getnames())
+            self.assertEqual(len([name for name in tar.getnames() if name.startswith("server/src/official/study/")]), 10)
+            self.assertIn("web/src/app/pages/banks/question-study.ts", tar.getnames())
         with self.assertRaises(FileExistsError):
             package.package(path)
 

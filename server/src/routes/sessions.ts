@@ -2,7 +2,7 @@ import { Ajv } from 'ajv';
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { consumeAiQuota, loadSessionFor, refreshSessionTimeout } from '../access.ts';
-import { asIso, first, isUniqueViolation, now } from '../db.ts';
+import { all, asIso, first, isUniqueViolation, now } from '../db.ts';
 import { revisionRequests, sessions } from '../db-schema.ts';
 import { DIMENSIONS, MAX_BACKGROUND_CHARS, type Difficulty, type Evaluation, type Scene, type Session, type SessionAction, type SessionMode, type Turn } from '../domain.ts';
 import { AppError, errors } from '../errors.ts';
@@ -17,7 +17,7 @@ import {
   patchSessionBody,
 } from '../schemas.ts';
 import { openSse } from '../sse.ts';
-import { bankRepo, canUseBank } from './banks.ts';
+import { canAssignBank, canUseBank } from './banks.ts';
 import { findAssignment } from './camps.ts';
 
 const validateEvaluation = new Ajv({ allErrors: true }).compile<Evaluation>(evaluationSchema);
@@ -54,15 +54,26 @@ function seededShuffle<T>(items: T[], seed: string) {
 }
 
 export async function sessionRoutes(app: FastifyInstance) {
-  const banks = bankRepo(app.db);
-
   app.addHook('preHandler', app.authenticate);
   const aiRateLimit = (max: number) => ({
     rateLimit: { max, timeWindow: '1 minute', hook: 'preHandler' as const, keyGenerator: (request: FastifyRequest) => request.currentUser.id },
   });
 
-  const planFromBank = async (bankId: string, count: number, seed: string, difficulty: Difficulty) => {
-    const questions = await banks.questions(bankId);
+  const planFromBank = async (
+    bankId: string, config: Pick<Session, 'scene' | 'questionCount' | 'difficulty'>, seed: string,
+    user: FastifyRequest['currentUser'], campCoachId?: string,
+  ) => {
+    // Read permissions and prompts in one snapshot, including on assignment retries.
+    const rows = await all(app.db, sql`SELECT b.owner_id, b.scene, b.visibility, b.review_status, q.difficulty, q.content
+      FROM banks b LEFT JOIN questions q ON q.bank_id = b.id WHERE b.id = ${bankId} ORDER BY q.created_at, q.id`);
+    const bank = rows[0];
+    if (!bank) throw errors.notFound('题库');
+    if (campCoachId !== undefined ? !canAssignBank(bank, campCoachId) : !canUseBank(bank, user)) {
+      throw errors.forbidden('该题库已不可用，请重新选择或联系教练');
+    }
+    if (bank.scene !== config.scene) throw errors.badRequest('BANK_SCENE_MISMATCH', '请选择与面试场景一致的题库');
+    const { difficulty, questionCount: count } = config;
+    const questions = rows.filter(q => q.content !== null);
     const preferred = questions.filter((q) => q.difficulty === difficulty);
     const rest = questions.filter((q) => q.difficulty !== difficulty);
     return [...seededShuffle(preferred, seed), ...seededShuffle(rest, seed)].slice(0, count).map((q) => q.content as string);
@@ -81,6 +92,7 @@ export async function sessionRoutes(app: FastifyInstance) {
     }
 
     let revisionRequestIdToLink: string | null = null;
+    let campCoachId: string | undefined;
     if (request.body.revisionRequestId) {
       const rev = await first<{
         id: string;
@@ -101,6 +113,7 @@ export async function sessionRoutes(app: FastifyInstance) {
       const member = await first(app.db, sql`SELECT 1 FROM camp_members WHERE camp_id = ${a.camp_id} AND user_id = ${user.id}`);
       if (!member) throw errors.forbidden('你已不在该训练营中，无法发起复练');
       revisionRequestIdToLink = rev.id;
+      campCoachId = a.coach_id as string;
       config = {
         scene: a.scene as Scene,
         position: a.position as string,
@@ -147,6 +160,7 @@ export async function sessionRoutes(app: FastifyInstance) {
       if (!a) throw errors.notFound('训练任务');
       const member = await first(app.db, sql`SELECT 1 FROM camp_members WHERE camp_id = ${a.camp_id} AND user_id = ${user.id}`);
       if (!member) throw errors.forbidden('加入训练营后才能领取这个任务');
+      campCoachId = a.coach_id as string;
       config = {
         scene: a.scene as Scene,
         position: a.position as string,
@@ -159,11 +173,6 @@ export async function sessionRoutes(app: FastifyInstance) {
       };
     } else {
       const b = request.body as Required<Pick<CreateBody, 'scene' | 'position' | 'difficulty' | 'questionCount'>> & CreateBody;
-      if (b.bankId) {
-        const bank = await banks.get(b.bankId);
-        if (!bank) throw errors.notFound('题库');
-        if (!canUseBank(bank, user)) throw errors.forbidden('这个题库没有公开');
-      }
       config = {
         scene: b.scene,
         position: b.position.trim(),
@@ -199,7 +208,7 @@ export async function sessionRoutes(app: FastifyInstance) {
       questionPlan: replayPrompt
         ? [replayPrompt]
         : config.bankId
-          ? await planFromBank(config.bankId, config.questionCount, id, config.difficulty)
+          ? await planFromBank(config.bankId, config, id, user, campCoachId)
           : [],
       version: 0,
       createdAt,

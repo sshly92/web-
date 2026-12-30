@@ -109,7 +109,7 @@
           <select class="input" [formField]="assignmentForm.bankId">
             <option value="">由 AI 出题</option>
             @if (bankOptions.hasValue()) {
-              @for (bank of bankOptions.value(); track bank.id) { <option [value]="bank.id">{{ bank.name }}（{{ bank.questionCount }} 道题）</option> }
+              @for (bank of bankOptions.value(); track bank.id) { <option [value]="bank.id">{{ bank.isOfficial ? '官方 · ' : '' }}{{ bank.name }}（{{ bank.questionCount }} 道题）</option> }
             }
           </select>
         </label>

@@ -36,12 +36,16 @@ export async function importLegacySqlite(sourcePath: string, db: Db) {
       await tx.execute(sql`LOCK TABLE ${sql.join(targetTables.map((table) => sql.identifier(table)), sql`, `)}
         IN SHARE ROW EXCLUSIVE MODE`);
       for (const table of targetTables) {
-        if (await first(tx, sql`SELECT 1 FROM ${sql.identifier(table)} LIMIT 1`)) {
+        // A freshly migrated database already contains the built-in question banks.
+        const userData = table === 'banks' ? sql`WHERE owner_id IS NOT NULL`
+          : table === 'questions' ? sql`WHERE bank_id IN (SELECT id FROM banks WHERE owner_id IS NOT NULL)` : sql``;
+        if (await first(tx, sql`SELECT 1 FROM ${sql.identifier(table)} ${userData} LIMIT 1`)) {
           throw new Error(`PostgreSQL table ${table} already contains data. Use an empty, migrated database to import.`);
         }
       }
 
       const counts: Record<string, number> = {};
+      const importedBanks = new Set<string>();
       for (const mapping of tables) {
         const target = 'target' in mapping ? mapping.target : mapping.source;
         counts[target] = 0;
@@ -61,6 +65,13 @@ export async function importLegacySqlite(sourcePath: string, db: Db) {
           batch = [];
         };
         for (const row of statement.iterate()) {
+          if (mapping.source === 'banks') {
+            if (!row.owner_id) throw new Error('Legacy banks must have an owner');
+            importedBanks.add(String(row.id));
+          }
+          if (mapping.source === 'questions' && !importedBanks.has(String(row.bank_id))) {
+            throw new Error('Legacy questions must belong to a bank in the same import');
+          }
           if (mapping.source === 'sessions') row.deadline_at = sessionDeadline(row.created_at as string, DEFAULT_SESSION_TIMEOUT_MINUTES);
           if ('json' in mapping) {
             for (const column of mapping.json) {

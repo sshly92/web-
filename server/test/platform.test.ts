@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import { MockAiProvider } from '../src/ai/mock.ts';
 import type { AiProvider } from '../src/ai/provider.ts';
 import { buildApp, type AppOptions } from '../src/app.ts';
-import { openDb } from '../src/db.ts';
+import { migrateDb, openDb } from '../src/db.ts';
 import { MAX_UPLOAD_BYTES } from '../src/materials/parse.ts';
 import { testDatabase } from './postgres.ts';
 
@@ -105,7 +105,9 @@ describe('question banks', () => {
 
     const pub = await call(app, coach, 'PATCH', `/api/banks/${bankId}`, { visibility: 'public' });
     assert.equal(pub.json().reviewStatus, 'pending');
-    assert.equal((await call(app, student, 'GET', '/api/banks?scope=public')).json().items.length, 0);
+    const visible = (await call(app, student, 'GET', '/api/banks?scope=public')).json().items;
+    assert.equal(visible.some((b: { id: string }) => b.id === bankId), false);
+    assert.ok(visible.every((b: { isOfficial: boolean }) => b.isOfficial));
 
     const pending = (await call(app, admin, 'GET', '/api/admin/overview')).json().pendingBanks;
     assert.equal(pending[0].id, bankId);
@@ -122,6 +124,64 @@ describe('question banks', () => {
     await call(app, coach, 'PATCH', `/api/questions/${qid}`, { content: '修改后的题目内容' });
     assert.equal((await call(app, coach, 'GET', `/api/banks/${bankId}`)).json().reviewStatus, 'pending');
     assert.equal((await call(app, student, 'PATCH', `/api/questions/${qid}`, { content: '学生不能改' })).statusCode, 403);
+  });
+
+  it('keeps official banks stable and preserves private coach data across repeated migrations', async () => {
+    const publicUrl = '/api/banks?scope=public';
+    const privateUrl = `/api/banks/${bankId}`;
+    const official = (await call(app, student, 'GET', publicUrl)).json().items;
+    assert.equal(official.length, 10);
+    const own = (await call(app, coach, 'GET', privateUrl)).json();
+    assert.equal(own.isOfficial, false);
+    assert.equal(own.questions.length, questions.length);
+    const sampleUrl = `/api/banks/${official[0].id}`;
+    const original = (await call(app, admin, 'GET', sampleUrl)).json();
+    const questionId = original.questions[0].id;
+    const studyUrl = `/api/questions/${questionId}/study`;
+    const guide = (await call(app, student, 'GET', studyUrl)).json();
+    assert.ok(guide.answer);
+    await app.db.execute(sql`UPDATE questions SET study = NULL WHERE id = ${questionId}`);
+    assert.equal((await call(app, student, 'GET', studyUrl)).statusCode, 404);
+    await migrateDb(app.db);
+    assert.deepEqual((await call(app, student, 'GET', studyUrl)).json(), guide);
+    await migrateDb(app.db);
+    assert.deepEqual((await call(app, student, 'GET', studyUrl)).json(), guide);
+    assert.deepEqual((await call(app, student, 'GET', publicUrl)).json().items, official);
+    assert.deepEqual((await call(app, admin, 'GET', sampleUrl)).json(), original);
+    assert.deepEqual((await call(app, coach, 'GET', privateUrl)).json(), own);
+    const mine = (await call(app, coach, 'GET', '/api/banks?scope=mine')).json().items;
+    assert.deepEqual(mine.map((bank: { id: string }) => bank.id), [bankId]);
+    assert.equal((await call(app, student, 'GET', privateUrl)).statusCode, 403);
+  });
+
+  it('rejects mismatched scenes and asks questions of the selected difficulty from the official bank', async () => {
+    const banks = (await call(app, student, 'GET', '/api/banks?scope=available&scene=tech')).json().items;
+    const bank = banks.find((b: { isOfficial: boolean }) => b.isOfficial);
+    assert.ok(bank);
+    const detail = (await call(app, student, 'GET', `/api/banks/${bank.id}`)).json();
+    const config = { bankId: bank.id, scene: bank.scene, position: bank.suggestedPosition, difficulty: 'senior', questionCount: 8 };
+    const mismatch = await call(app, student, 'POST', '/api/sessions', { ...config, scene: 'hr' });
+    assert.equal(mismatch.statusCode, 400);
+    assert.equal(mismatch.json().error.code, 'BANK_SCENE_MISMATCH');
+
+    const response = await call(app, student, 'POST', '/api/sessions', config);
+    assert.equal(response.statusCode, 201, response.body);
+    const session = response.json();
+    assert.equal(session.bankId, bank.id);
+    assert.equal(session.plannedQuestions, config.questionCount);
+    assert.equal(session.questionPlan, undefined);
+    const plan = (await app.repo.getSession(session.id))!.questionPlan;
+    assert.equal(new Set(plan).size, config.questionCount);
+    for (const prompt of plan) {
+      assert.ok(detail.questions.some((q: { difficulty: string; content: string }) =>
+        q.difficulty === config.difficulty && q.content === prompt), prompt);
+    }
+    const path = `/api/sessions/${session.id}`;
+    const first = await call(app, student, 'POST', `${path}/advance`, {});
+    assert.equal(first.statusCode, 200);
+    assert.match(first.payload, /event: done/);
+    const asked = (await call(app, student, 'GET', path)).json().turns[0].content;
+    assert.ok(asked.includes(plan[0]), asked);
   });
 
   it('draws main questions from the bank', async () => {
@@ -155,6 +215,36 @@ describe('training camps', () => {
     assert.equal(camp.statusCode, 201);
     campId = camp.json().id;
     inviteCode = camp.json().inviteCode;
+  });
+
+  it('uses official banks for camp assignments and rechecks withdrawn banks before drawing', async () => {
+    await call(app, student, 'POST', '/api/camps/join', { inviteCode });
+    const assign = (bankId: string, scene = 'tech') => call(app, coach, 'POST', `/api/camps/${campId}/assignments`, {
+      title: '指定题库练习', scene, bankId, position: '前端开发', difficulty: 'junior', questionCount: 3,
+    });
+    const start = (assignmentId: string) => call(app, student, 'POST', '/api/sessions', { assignmentId });
+    const bank = (await call(app, admin, 'POST', '/api/banks', { name: '共享库', scene: 'tech', visibility: 'public' })).json();
+    const shared = await assign(bank.id);
+    assert.equal(shared.statusCode, 201);
+    await call(app, admin, 'PATCH', `/api/banks/${bank.id}`, { visibility: 'private' });
+    assert.equal((await start(shared.json().id)).statusCode, 403);
+    const own = (await call(app, coach, 'POST', '/api/banks', { name: '本营私有库', scene: 'tech' })).json();
+    const internal = await assign(own.id);
+    assert.equal(internal.statusCode, 201);
+    const attempt = await start(internal.json().id);
+    assert.equal(attempt.statusCode, 201);
+    await call(app, student, 'PATCH', `/api/sessions/${attempt.json().id}`, { action: 'cancel' });
+    await call(app, coach, 'PATCH', `/api/banks/${own.id}`, { scene: 'hr' });
+    assert.equal((await start(internal.json().id)).json().error.code, 'BANK_SCENE_MISMATCH');
+
+    const official = 'official-01-frontend';
+    assert.equal((await assign(official, 'hr')).json().error.code, 'BANK_SCENE_MISMATCH');
+    const assignment = await assign(official);
+    assert.equal(assignment.statusCode, 201);
+    const session = await start(assignment.json().id);
+    assert.equal(session.statusCode, 201);
+    assert.equal(session.json().bankId, official);
+    assert.equal(session.json().plannedQuestions, 3);
   });
 
   it('joins with invite code, practices an assignment, and lets the coach review it', async () => {

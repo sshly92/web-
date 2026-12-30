@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { all, asIso, first, now, type QueryDb } from '../db.ts';
+import type { StudyGuide } from '../db-schema.ts';
 import type { CurrentUser, Difficulty, Scene } from '../domain.ts';
 import { errors } from '../errors.ts';
+import { catalog } from '../official/catalog.ts';
 import type { Row } from '../repo.ts';
 import { bankBody, bankListQuery, bankPatchBody, idParams, questionBatchBody, questionBody, questionPatchBody } from '../schemas.ts';
 
@@ -28,7 +30,9 @@ export const toBank = (r: Row, viewer: CurrentUser) => ({
   visibility: r.visibility as 'private' | 'public',
   reviewStatus: r.review_status as 'none' | 'pending' | 'approved' | 'rejected',
   questionCount: (r.question_count as number | undefined) ?? 0,
-  ownerNickname: (r.owner_nickname as string | undefined) ?? '',
+  isOfficial: r.owner_id === null,
+  suggestedPosition: r.owner_id === null ? catalog.find(b => b.id === r.id)?.position || null : null,
+  ownerNickname: r.owner_id === null ? 'MockMate' : (r.owner_nickname as string | undefined) ?? '',
   isMine: r.owner_id === viewer.id,
   createdAt: asIso(r.created_at),
   updatedAt: asIso(r.updated_at),
@@ -44,19 +48,25 @@ const toQuestion = (r: Row, withKeyPoints: boolean) => ({
 
 export const BANK_SELECT = sql`SELECT b.*, u.nickname AS owner_nickname,
   (SELECT COUNT(*)::int FROM questions q WHERE q.bank_id = b.id) AS question_count
-  FROM banks b JOIN users u ON u.id = b.owner_id`;
+  FROM banks b LEFT JOIN users u ON u.id = b.owner_id`;
 
 export function bankRepo(db: QueryDb) {
   return {
     get: (id: string) => first(db, sql`${BANK_SELECT} WHERE b.id = ${id}`),
-    questions: (bankId: string) => all(db, sql`SELECT * FROM questions WHERE bank_id = ${bankId} ORDER BY created_at, id`),
+    questions: (bankId: string) => all(db, sql`SELECT id, content, difficulty, key_points, created_at
+      FROM questions WHERE bank_id = ${bankId} ORDER BY created_at, id`),
     question: (id: string) => first(db, sql`SELECT * FROM questions WHERE id = ${id}`),
   };
 }
 
+/** 训练营可使用本营教练的自有题库和已审核的公开题库。 */
+export function canAssignBank(bank: Row, coachId: string) {
+  return bank.owner_id === coachId || (bank.visibility === 'public' && bank.review_status === 'approved');
+}
+
 /** 能否用这个题库出题或查看题目（不含参考要点） */
 export function canUseBank(bank: Row, user: CurrentUser) {
-  return bank.owner_id === user.id || user.role === 'admin' || (bank.visibility === 'public' && bank.review_status === 'approved');
+  return user.role === 'admin' || canAssignBank(bank, user.id);
 }
 
 export async function bankRoutes(app: FastifyInstance) {
@@ -67,6 +77,7 @@ export async function bankRoutes(app: FastifyInstance) {
   const loadOwnBank = async (request: FastifyRequest, id: string, db: QueryDb = app.db) => {
     const bank = await bankRepo(db).get(id);
     if (!bank) throw errors.notFound('题库');
+    if (bank.owner_id === null) throw errors.forbidden('官方题库由平台统一维护，不能直接修改');
     if (bank.owner_id !== request.currentUser.id && request.currentUser.role !== 'admin') throw errors.forbidden('只能修改自己创建的题库');
     return bank;
   };
@@ -87,8 +98,9 @@ export async function bankRoutes(app: FastifyInstance) {
       const publicCond = sql`(b.visibility = 'public' AND b.review_status = 'approved')`;
       const own = sql`b.owner_id = ${user.id}`;
       const cond = scope === 'mine' ? own : scope === 'public' ? publicCond : sql`(${own} OR ${publicCond})`;
+      const builtInCount = scope === 'mine' ? 0 : catalog.filter(b => !scene || b.scene === scene).length;
       const rows = await all(app.db, sql`${BANK_SELECT} WHERE ${cond} ${scene ? sql`AND b.scene = ${scene}` : sql``}
-        ORDER BY b.updated_at DESC, b.id DESC LIMIT 100`);
+        ORDER BY (b.owner_id IS NULL) DESC, b.updated_at DESC, b.id LIMIT ${100 + builtInCount}`);
       return { items: rows.map((r) => toBank(r, user)) };
     },
   );
@@ -111,6 +123,16 @@ export async function bankRoutes(app: FastifyInstance) {
     if (!canUseBank(bank, user)) throw errors.forbidden('这个题库没有公开');
     const withKeyPoints = bank.owner_id === user.id || user.role === 'admin';
     return { ...toBank(bank, user), questions: (await repo.questions(bank.id as string)).map((q) => toQuestion(q, withKeyPoints)) };
+  });
+
+  // Keep learning material separate from question lists, interview prompts and private marking notes.
+  app.get<{ Params: { id: string } }>('/questions/:id/study', { schema: { params: idParams } }, async (request, reply) => {
+    const row = await first<{ study: StudyGuide }>(app.db, sql`SELECT q.study
+      FROM questions q JOIN banks b ON b.id = q.bank_id
+      WHERE q.id = ${request.params.id} AND b.owner_id IS NULL
+        AND b.visibility = 'public' AND b.review_status = 'approved' AND q.study IS NOT NULL`);
+    if (!row) throw errors.notFound('题目解析');
+    return reply.header('Cache-Control', 'private, no-store').send(row.study);
   });
 
   app.patch<{ Params: { id: string }; Body: Partial<BankInput> }>(

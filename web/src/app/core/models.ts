@@ -203,6 +203,8 @@ export type ReviewStatus = 'none' | 'pending' | 'approved' | 'rejected';
 
 export interface Bank {
   id: string;
+  isOfficial: boolean;
+  suggestedPosition: string | null;
   name: string;
   description: string;
   scene: Scene;
@@ -221,6 +223,12 @@ export interface Question {
   difficulty: Difficulty;
   keyPoints: string[];
   createdAt: string;
+}
+
+export interface StudyGuide {
+  answer: string;
+  explanation: string;
+  source: { title: string; url: string };
 }
 
 export interface BankDetail extends Bank {
